@@ -11,6 +11,7 @@ import tempfile
 import time
 import urllib.request
 import pandas as pd
+from PIL import Image
 
 ROOT=Path(__file__).parents[1]/'web_app'
 
@@ -88,6 +89,14 @@ runpy.run_path({str(ROOT/'pages/3_Storm_Zoom.py')!r})
                               'station_map_maplibre.css' if route.request.url.endswith('.css') else 'station_map_maplibre.js')
                         route.fulfill(path=str(Path(assets)/name))
                     page.route('https://unpkg.com/**',asset)
+                # Keep the screenshot check independent of basemap tile availability.
+                page.route('https://basemaps.cartocdn.com/**/style.json', lambda route:
+                    route.fulfill(json={
+                        'version': 8, 'sources': {}, 'layers': [{
+                            'id': 'background', 'type': 'background',
+                            'paint': {'background-color': '#cce8f4'},
+                        }],
+                    }, headers={'Access-Control-Allow-Origin': '*'}))
                 errors=[]
                 page.on('pageerror',lambda error:errors.append(str(error)))
                 page.goto(url)
@@ -107,6 +116,16 @@ runpy.run_path({str(ROOT/'pages/3_Storm_Zoom.py')!r})
                 frame.locator('#zoom-in').click()
                 zoom=frame.evaluate('viewState.zoom')
                 frame.wait_for_function('Math.abs(mapInstance.getViewports()[0].zoom-viewState.zoom)<1e-7')
+                frame.wait_for_function('mapInstance.getMapboxMap()?.loaded()')
+                with page.expect_download() as screenshot:
+                    frame.get_by_role('button', name='Download map screenshot').click()
+                assert screenshot.value.suggested_filename.startswith('storm-snapshot-')
+                with Image.open(screenshot.value.path()) as png:
+                    assert png.format == 'PNG' and png.height >= 500
+                    assert png.convert('RGB').getpixel((10, 10)) == (204, 232, 244)
+                    map_pixels = png.crop((0, 0, png.width, int(png.height * .9))).convert('RGB')
+                    assert len(map_pixels.getcolors(png.width * png.height)) > 10
+                assert abs(frame.evaluate('viewState.zoom')-zoom)<1e-7
                 def pick(station):
                     xy=frame.evaluate('(id)=>{const d=records.find(d=>d.station_id===id);return mapInstance.getViewports()[0].project([d.longitude,d.latitude]);}',station)
                     frame.wait_for_function('(xy)=>mapInstance.pickObject({x:xy[0],y:xy[1],radius:4})?.object?.station_id === "B"',arg=xy)
@@ -118,15 +137,20 @@ runpy.run_path({str(ROOT/'pages/3_Storm_Zoom.py')!r})
                 assert abs(frame.evaluate('viewState.zoom')-zoom)<1e-7
                 page.get_by_role('tab',name='Station detail',exact=True).click()
                 selector=page.get_by_test_id('stSelectbox').filter(has=page.get_by_text('Station detail',exact=True))
-                expect(selector.get_by_role('combobox')).to_have_value('B')
+                expect(selector.get_by_role('combobox', name='Selected B. Station detail')).to_be_visible()
                 expect(page.locator('[role="tabpanel"]:visible').get_by_test_id('stImage').first).to_be_visible()
+                with page.expect_download() as station_plot:
+                    page.get_by_role('button', name='Download storm station plot B (PNG)').click()
+                assert station_plot.value.suggested_filename == 'storm_station_plot_b.png'
+                with Image.open(station_plot.value.path()) as png:
+                    assert png.format == 'PNG' and png.width > 500
                 page.get_by_role('tab',name='Storm evolution',exact=True).click()
                 cohort_label='Use stations matched on every forecast date' if daily else 'Use stations matched at every projection'
                 page.get_by_text(cohort_label,exact=True).click()
                 expect(page.get_by_label(cohort_label,exact=True)).to_be_checked()
                 expect(page.locator('[role="tabpanel"]:visible').get_by_test_id('stImage').first).to_be_visible()
                 page.get_by_role('tab',name='Spatial snapshot',exact=True).click()
-                page.get_by_label('Map display',exact=True).click()
+                page.get_by_role('combobox', name=re.compile(r'\bMap display$')).click()
                 page.get_by_role('option',name='Threshold probability' if model=='nbmqmd' else 'Signed error',exact=True).click()
                 if model=='nbmqmd':
                     frame.wait_for_function('records.every(d=>Array.isArray(d.event_outline_color))')

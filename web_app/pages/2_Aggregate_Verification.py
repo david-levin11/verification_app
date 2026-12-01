@@ -1,3 +1,4 @@
+from chart_downloads import render_chart
 from data_downloads import DataDownloads
 downloads = DataDownloads('aggregate')
 import streamlit as st
@@ -308,7 +309,7 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
                 category_cfg["labels"],
                 varname="model_value",
             )
-            st.pyplot(fig_bias)
+            render_chart(fig_bias, 'category bias chart')
 
         with col2:
             fig_conf = plot_confusion_matrix(
@@ -324,7 +325,7 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
                 category_cfg["labels"],
                 varname="model_value",
             )
-            st.pyplot(fig_conf)
+            render_chart(fig_conf, 'category confusion matrix')
 
     # -----------------------------------------------------------------
     # Probabilistic verification
@@ -355,7 +356,7 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
                     obs_col="obs_value",
                     threshold_operator=result_context.get("threshold_operator", threshold_operator),
                 )
-                st.pyplot(fig_rel)
+                render_chart(fig_rel, 'threshold reliability plot')
             except Exception as e:
                 downloads.issue(f"Reliability plot: {e}")
 
@@ -370,7 +371,7 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
                     element=element,
                     obs_col="obs_value",
                 )
-                st.pyplot(fig_rank)
+                render_chart(fig_rank, 'quantile rank histogram')
             except Exception as e:
                 downloads.issue(f"Rank histogram: {e}")
 else:

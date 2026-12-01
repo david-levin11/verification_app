@@ -1,4 +1,4 @@
-from chart_downloads import render_chart
+from chart_downloads import figure_png, render_chart
 from station_map import comparison_station_map
 from data_downloads import DataDownloads
 downloads = DataDownloads('compare')
@@ -255,11 +255,11 @@ with map_tab:
         deck,map_data=station_difference_map(station_table,result['metadata'],metric,label_a,label_b,minimum,limits)
         st.caption(f'Blue: {label_a} better. Orange: {label_b} better. White: similar. Bias compares distance from zero; frequency bias compares distance from one.')
         st.caption('Circle size reflects shared case counts. Marker sizes stay readable as you zoom.')
+        legend = figure_png(colorbar(limits, f'Advantage for A ({scale_units(element, metric, True)})',
+                                    ['#b35806', '#f5f5f5', '#2166ac'], map_data.advantage))
         comparison_station_map(map_data, deck.initial_view_state, metric,
-                               label_a, label_b, 'model-comparison-stations')
-        fig=colorbar(limits,f'Advantage for A ({scale_units(element,metric,True)})',
-                     ['#b35806','#f5f5f5','#2166ac'],map_data.advantage)
-        render_colorbar(fig, 'model comparison color scale')
+                               label_a, label_b, 'model-comparison-stations', colorbar_png=legend)
+        render_colorbar(legend, 'model comparison color scale')
         clipping_caption(map_data.advantage,limits)
     display_table=station_table[station_table.metric.eq(metric)]
     context=station_context_table(result['metadata'])

@@ -11,6 +11,7 @@ const instanceId = `${Date.now()}-${Math.random()}`;
 let scrollZoomEnabled = false;
 let selectable = true;
 let screenshotName = 'station-map';
+let colorbarUrl = null;
 const screenshotButton = document.getElementById('save-screenshot');
 
 async function saveScreenshot() {
@@ -18,6 +19,17 @@ async function saveScreenshot() {
   screenshotButton.disabled = true;
   status.textContent = '';
   try {
+    const legendUrl = colorbarUrl;
+    let colorbar = null;
+    if (legendUrl) {
+      colorbar = new Image();
+      colorbar.src = legendUrl;
+      await colorbar.decode();
+      if (legendUrl !== colorbarUrl) {
+        throw new Error('The map color scale changed. Download the screenshot again.');
+      }
+    }
+
     const basemap = mapInstance?.getMapboxMap();
     const overlay = mapInstance?.getCanvas();
     if (!basemap?.isStyleLoaded() || !overlay?.width) {
@@ -28,24 +40,32 @@ async function saveScreenshot() {
     basemap.redraw();
     mapInstance.redraw('screenshot');
     const image = document.createElement('canvas');
+    const scale = overlay.width / overlay.getBoundingClientRect().width;
+    const padding = Math.min(8 * scale, overlay.width / 4);
+    const legendWidth = Math.min(600 * scale, overlay.width - 2 * padding);
+    const legendHeight = colorbar ? colorbar.naturalHeight * legendWidth / colorbar.naturalWidth : 0;
+    const mapHeight = overlay.height;
     image.width = overlay.width;
-    image.height = overlay.height;
+    image.height = mapHeight + (colorbar ? Math.ceil(legendHeight + 2 * padding) : 0);
     const context = image.getContext('2d');
     context.fillStyle = 'white';
     context.fillRect(0, 0, image.width, image.height);
-    context.drawImage(basemap.getCanvas(), 0, 0, image.width, image.height);
-    context.drawImage(overlay, 0, 0, image.width, image.height);
+    context.drawImage(basemap.getCanvas(), 0, 0, image.width, mapHeight);
+    context.drawImage(overlay, 0, 0, image.width, mapHeight);
+    if (colorbar) {
+      context.drawImage(colorbar, (image.width - legendWidth) / 2, mapHeight + padding,
+        legendWidth, legendHeight);
+    }
 
     const attribution = document.querySelector('.maplibregl-ctrl-attrib-inner')?.textContent.trim()
       || '© OpenStreetMap contributors © CARTO';
-    const scale = image.width / overlay.getBoundingClientRect().width;
     context.font = `${12 * scale}px sans-serif`;
     const textWidth = context.measureText(attribution).width;
     context.fillStyle = '#fffffff0';
-    context.fillRect(image.width - textWidth - 12 * scale, image.height - 20 * scale,
+    context.fillRect(image.width - textWidth - 12 * scale, mapHeight - 20 * scale,
       textWidth + 12 * scale, 20 * scale);
     context.fillStyle = '#222';
-    context.fillText(attribution, image.width - textWidth - 6 * scale, image.height - 6 * scale);
+    context.fillText(attribution, image.width - textWidth - 6 * scale, mapHeight - 6 * scale);
 
     const png = await new Promise(resolve => image.toBlob(resolve, 'image/png'));
     if (!png) throw new Error('The browser could not save the map image.');
@@ -141,6 +161,7 @@ function render(event) {
     selected = new Set(args.selected_ids);
   }
   metric = args.metric;
+  colorbarUrl = args.colorbar_url;
   selectable = args.selectable !== false;
   screenshotName = [args.screenshot_name || 'station-map', metric].join('-')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

@@ -201,22 +201,18 @@ def add_map_style_columns(df, metric, limits=None):
     return out, vmin, vmax
 
 
-def show_map_legend(station_metrics, selected_metric, limits=None, units=''):
-    """The colorbar uses the same bounds and colors as the station markers."""
-    from color_scales import colorbar, render_colorbar
-    if station_metrics.empty or selected_metric not in station_metrics:
-        return
+def map_legend(station_metrics, selected_metric, limits, units=''):
+    """Build the colorbar using the same bounds and colors as the station markers."""
+    from color_scales import colorbar
     cfg = METRIC_COLOR_CONFIG.get(selected_metric, {'scale': 'sequential'})
-    limits = limits if limits is not None else _metric_bounds(station_metrics, selected_metric)
     colors = ['#3182bd', '#f5f5f5', '#cb181d'] if cfg['scale']=='diverging_zero' else ['#e5f5f9', '#2c7fb8']
     if cfg['scale']=='fixed_0_1_reversed': colors = colors[::-1]
     label = cfg.get('label', selected_metric) + (f' ({units})' if units else '')
-    fig = colorbar(limits, label, colors, station_metrics[selected_metric],
-                   stepped=cfg['scale']!='diverging_zero')
-    render_colorbar(fig, 'station metric color scale')
+    return colorbar(limits, label, colors, station_metrics[selected_metric],
+                    stepped=cfg['scale']!='diverging_zero')
 
 
-def plot_station_metric_map(station_metrics, selected_metric, limits=None):
+def plot_station_metric_map(station_metrics, selected_metric, limits=None, units=''):
     """
     Plot station-level metrics using metric-aware colors and pixel-sized points.
     """
@@ -246,4 +242,9 @@ def plot_station_metric_map(station_metrics, selected_metric, limits=None):
 
     map_df, vmin, vmax = add_map_style_columns(map_df, selected_metric, limits)
 
-    station_metric_map(map_df, selected_metric)
+    from chart_downloads import figure_png
+    from color_scales import render_colorbar
+
+    legend = figure_png(map_legend(map_df, selected_metric, (vmin, vmax), units))
+    station_metric_map(map_df, selected_metric, colorbar_png=legend)
+    render_colorbar(legend, 'station metric color scale')

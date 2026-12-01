@@ -1,4 +1,4 @@
-from chart_downloads import render_chart
+from chart_downloads import figure_png, render_chart
 from data_downloads import DataDownloads
 downloads = DataDownloads('storm')
 """Single-run spatial snapshots, uncertainty diagnostics, and station plumes."""
@@ -284,9 +284,9 @@ with spatial:
                 else 'degrees' if metric=='angular_error' else spread_units
                 if metric in ['error','absolute_error','median_error','absolute_error_difference'] or metric.startswith('width_') else cfg['units'])
         st.caption(f'{len(map_data)} stations plotted. Click a station to populate Station detail.')
-        render_storm_map(map_data,metric,view,result['generation'])
-        fig=map_colorbar(metric,limits,map_label,unit,map_data[metric])
-        render_colorbar(fig, 'storm snapshot color scale')
+        legend = figure_png(map_colorbar(metric, limits, map_label, unit, map_data[metric]))
+        render_storm_map(map_data, metric, view, result['generation'], colorbar_png=legend)
+        render_colorbar(legend, 'storm snapshot color scale')
         if metric=='forecast_probability':
             st.caption('Outline: green = event observed; purple = event not observed; gray = no matched observation. Gold marks the selected station.')
             st.caption(probability_description(saved['model']=='refs'))

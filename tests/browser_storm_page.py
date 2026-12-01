@@ -117,14 +117,17 @@ runpy.run_path({str(ROOT/'pages/3_Storm_Zoom.py')!r})
                 zoom=frame.evaluate('viewState.zoom')
                 frame.wait_for_function('Math.abs(mapInstance.getViewports()[0].zoom-viewState.zoom)<1e-7')
                 frame.wait_for_function('mapInstance.getMapboxMap()?.loaded()')
+                map_height = frame.evaluate('mapInstance.getCanvas().height')
                 with page.expect_download() as screenshot:
                     frame.get_by_role('button', name='Download map screenshot').click()
                 assert screenshot.value.suggested_filename.startswith('storm-snapshot-')
                 with Image.open(screenshot.value.path()) as png:
-                    assert png.format == 'PNG' and png.height >= 500
+                    assert png.format == 'PNG' and png.height > map_height
                     assert png.convert('RGB').getpixel((10, 10)) == (204, 232, 244)
-                    map_pixels = png.crop((0, 0, png.width, int(png.height * .9))).convert('RGB')
+                    map_pixels = png.crop((0, 0, png.width, int(map_height * .9))).convert('RGB')
                     assert len(map_pixels.getcolors(png.width * png.height)) > 10
+                    legend = png.crop((0, map_height, png.width, png.height)).convert('RGB')
+                    assert len(legend.getcolors(legend.width * legend.height)) > 10
                 assert abs(frame.evaluate('viewState.zoom')-zoom)<1e-7
                 def pick(station):
                     xy=frame.evaluate('(id)=>{const d=records.find(d=>d.station_id===id);return mapInstance.getViewports()[0].project([d.longitude,d.latitude]);}',station)

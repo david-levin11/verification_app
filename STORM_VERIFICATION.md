@@ -1,5 +1,24 @@
 # Storm verification: wind, gust, RH, and maximum/minimum temperature
 
+## Model initialization hours and archive availability
+
+| Model or source | Initialization hours offered (UTC) |
+| --- | --- |
+| NBMQMD and NBM deterministic MaxT, MinT, MinRH, and 6- and 24-hour precipitation sourced from QMD | 00Z, 12Z |
+| Core NBM and NBM_EXP | 01Z, 07Z, 13Z, 19Z |
+| HRRR, RRFS, and derived REFS | 00Z, 06Z, 12Z, 18Z |
+| URMA | Every 3 hours |
+| NDFD | Any hour, based on archived forecast reference times |
+| NBMQMD_EXP | 00Z, 06Z, 12Z, 18Z to accommodate separate archives starting on either 12-hour sequence |
+
+Element menus flag supported fields that have no usable forecast files in the
+configured archive. Historical and experimental fields remain selectable.
+The daily Alaska launcher does not include NBM RH or the experimental NBM
+variants. It archives some fields, such as 2-meter temperature for HRRR, RRFS,
+and REFS, that the app does not yet verify. The date coverage below each
+selection helps identify gaps. An hour offered by the menu may still be
+missing for a particular date.
+
 ## Comparing two models within a storm
 
 Enable **Compare another model** to compare the primary run (A) with one B run.

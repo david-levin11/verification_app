@@ -17,10 +17,10 @@ from test_refs_station_plume import reports
 
 @pytest.mark.parametrize('model,element,hours',[
     ('nbm','wind',[1,7,13,19]),('nbm','gust',[1,7,13,19]),('nbm_exp','wind',[1,7,13,19]),
-    ('nbmqmd','wind',[0,6,12,18]),('nbmqmd_exp','gust',[0,6,12,18]),
+    ('nbmqmd','wind',[0,12]),('nbmqmd','precip6hr',[0,12]),('nbmqmd','precip24hr',[0,12]),('nbmqmd_exp','gust',[0,6,12,18]),
     ('hrrr','wind',[0,6,12,18]),('rrfs','rh',[0,6,12,18]),('refs','precip6hr',[0,6,12,18]),
-    ('nbm','maxt',[0,6,12,18]),('nbm','mint',[0,6,12,18]),
-    ('nbm','precip6hr',[0,6,12,18]),('nbm','precip24hr',[0,6,12,18]),
+    ('nbm','maxt',[0,12]),('nbm','mint',[0,12]),
+    ('nbm','precip6hr',[0,12]),('nbm','precip24hr',[0,12]),
     ('urma','wind',list(range(0,24,3))),('ndfd','wind',list(range(24)))])
 def test_initialization_hours_match_archiver_source_rules(model,element,hours):
     assert initialization_hours(model,element)==hours
@@ -76,7 +76,13 @@ def test_calendar_and_hour_change_models_without_changing_dates():
     assert app.date_input(key='storm_init_date').value==date(2026,10,31)
     assert app.selectbox(key='storm_init_hour').options==['00Z','06Z','12Z','18Z']
     assert app.selectbox(key='storm_init_hour').value in [0,6,12,18]
+    app.selectbox(key='storm_init_hour').set_value(18).run()
+    app.selectbox(key='storm_Model').set_value('nbmqmd').run()
+    app.selectbox(key='storm_Element').set_value('precip6hr').run()
+    assert app.selectbox(key='storm_init_hour').options==['00Z','12Z']
+    assert app.selectbox(key='storm_init_hour').value in [0,12]
+    assert app.date_input(key='storm_init_date').value==date(2026,10,31)
     app.selectbox(key='storm_Model').set_value('nbm').run()
     app.selectbox(key='storm_Element').set_value('maxt').run()
-    assert app.selectbox(key='storm_init_hour').options==['00Z','06Z','12Z','18Z']
+    assert app.selectbox(key='storm_init_hour').options==['00Z','12Z']
     assert not app.exception

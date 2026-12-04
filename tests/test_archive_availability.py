@@ -92,6 +92,8 @@ def app_with_archives(root):
 def test_page_defaults_plain_language_preflight_and_user_date_preservation(tmp_path):
     app=app_with_archives(tmp_path)
     assert not app.exception and not app.dataframe
+    assert 'wind' in app.selectbox(key='map_ui_element').options
+    assert 'precip6hr (no archive found for NBM)' in app.selectbox(key='map_ui_element').options
     assert app.date_input(key='map_ui_start_date').value==date(2026,5,8)
     assert app.date_input(key='map_ui_end_date').value==date(2026,5,31)
     app.selectbox(key='map_ui_model').set_value('ndfd').run()

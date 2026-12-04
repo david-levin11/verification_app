@@ -96,6 +96,19 @@ def coverage(root, model, element, refs_root=None):
     return result
 
 
+def forecast_element_choices(root, models, elements, refs_root=None):
+    """Keep supported fields selectable so users can inspect archive diagnostics."""
+    by_element = {
+        element: [coverage(root, model, element, refs_root) for model in models]
+        for element in elements
+    }
+    labels = {}
+    for element, sources in by_element.items():
+        missing = list(dict.fromkeys(source.model.upper() for source in sources if not source.spans))
+        labels[element] = f'{element} (no archive found for {", ".join(missing)})' if missing else element
+    return by_element, labels
+
+
 def latest_dates(sources):
     common=None
     present=[source for source in sources if source.spans]

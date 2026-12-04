@@ -1,3 +1,5 @@
+from chart_downloads import figure_png, render_chart
+from station_map import comparison_station_map
 from data_downloads import DataDownloads
 downloads = DataDownloads('compare')
 from archive_paths import configured_paths
@@ -7,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import streamlit as st
-import matplotlib.pyplot as plt
+from feedback_form import show_feedback
 from config import (MODELS, PERCENTILES, CATEGORY_CONFIG, get_available_elements,
                     get_available_obs_sources, get_element_config, is_probabilistic)
 from comparison_loader import load_comparison_data
@@ -40,6 +42,7 @@ model_b=b_col.selectbox('Model B',models,index=models.index('nbm'),key='compare_
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model_a,model_b])
 common=[e for e in get_available_elements(model_a) if e in get_available_elements(model_b)]
 if not common:
+    show_feedback("Model Comparison", dict(model_a=model_a, model_b=model_b))
     st.warning('These models have no configured elements in common.');downloads.stop()
 element=ui.sidebar.selectbox('Shared element',common,key='compare_element')
 cfg=get_element_config(element)
@@ -148,6 +151,8 @@ context=dict(model_a=model_a,model_b=model_b,element=element,obs=obs,percentile_
     speed_minimum=speed_minimum,verify_direction=verify_direction,
     direction_min_speed=direction_min_speed,direction_error_threshold=direction_error_threshold)
 
+show_feedback("Model Comparison", context)
+
 if st.button('Run Model Comparison',type='primary',key='compare_run',disabled=not can_run):
     try:
         if lead_min>lead_max:raise ValueError('Minimum lead must not exceed maximum lead')
@@ -237,7 +242,7 @@ lead_tab,map_tab,condition_tab,prob_tab=st.tabs(['Lead times','Station differenc
 with lead_tab:
     table=grouped_scores(pairs,'lead_day',element,saved['threshold'],saved['operator'],prob_a,prob_b)
     fig=plot_group_scores(table,'lead_day',metric,label_a,label_b,'Model A forecast day')
-    st.pyplot(fig);plt.close(fig)
+    render_chart(fig, 'model comparison lead scores')
     downloads.add(table[table.metric.eq(metric)][['lead_day','n','observed_events','n_prob','a','b','difference']],hide_index=True, name='Lead scores')
     st.caption('Days use Model A leads: Day 1 = 0–24 h, Day 2 = >24–48 h, through Day 7 = >144–168 h. All archived projections in the lead range are eligible; only shared station/valid targets are scored. Actual Model B leads can differ with an offset.')
 with map_tab:
@@ -250,10 +255,11 @@ with map_tab:
         deck,map_data=station_difference_map(station_table,result['metadata'],metric,label_a,label_b,minimum,limits)
         st.caption(f'Blue: {label_a} better. Orange: {label_b} better. White: similar. Bias compares distance from zero; frequency bias compares distance from one.')
         st.caption('Circle size reflects shared case counts. Marker sizes stay readable as you zoom.')
-        st.pydeck_chart(deck,use_container_width=True)
-        fig=colorbar(limits,f'Advantage for A ({scale_units(element,metric,True)})',
-                     ['#b35806','#f5f5f5','#2166ac'],map_data.advantage)
-        render_colorbar(fig);plt.close(fig)
+        legend = figure_png(colorbar(limits, f'Advantage for A ({scale_units(element, metric, True)})',
+                                    ['#b35806', '#f5f5f5', '#2166ac'], map_data.advantage))
+        comparison_station_map(map_data, deck.initial_view_state, metric,
+                               label_a, label_b, 'model-comparison-stations', colorbar_png=legend)
+        render_colorbar(legend, 'model comparison color scale')
         clipping_caption(map_data.advantage,limits)
     display_table=station_table[station_table.metric.eq(metric)]
     context=station_context_table(result['metadata'])
@@ -281,7 +287,7 @@ with condition_tab:
                 "that event within each category, rather than whether the forecast chose the same category. "
                 "POD = hits / observed events. A category with cases but zero observed events has undefined POD (N/A).")
     fig=plot_group_scores(table,'condition',metric,label_a,label_b,condition)
-    st.pyplot(fig);plt.close(fig)
+    render_chart(fig, 'model comparison condition scores')
     downloads.add(table[table.metric.eq(metric)],hide_index=True,use_container_width=True, name='Condition scores')
     if metric=='pod':
         st.caption('n counts all shared cases in the group; observed_events counts observations meeting the selected event threshold. More non-event cases do not make POD defined.')
@@ -296,7 +302,7 @@ with prob_tab:
                 'Brier score':summary.get('brier_score',np.nan),'Reliability error':summary.get('reliability_error',np.nan)})
         downloads.add(pd.DataFrame(ptable),hide_index=True, name='Probability scores')
         fig=plot_probability_comparison(pairs,element,saved['threshold'],saved['operator'],'A: '+model_a.upper(),'B: '+model_b.upper(),prob_a,prob_b)
-        st.pyplot(fig);plt.close(fig)
+        render_chart(fig, 'model comparison reliability plot')
         st.caption('Both probabilistic models use the intersection of valid probability cases. '+probability_description('refs' in [model_a,model_b])+' Reliability error uses 10% probability bins.')
     else:st.info('Neither selected model/element provides archived probability distributions.')
 with st.container():

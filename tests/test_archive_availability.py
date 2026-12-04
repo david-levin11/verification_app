@@ -115,6 +115,7 @@ def test_successful_outputs_have_downloads_and_graphics_but_no_inline_tables(tmp
     assert not app.exception and not app.dataframe and not app.json
     assert app.session_state['station_metrics'].n.sum()==2
     labels=[b.proto.label for b in app.get('download_button')]
+    assert 'Download station metric color scale (PNG)' in labels
     assert 'Download Station metrics (CSV)' in labels
     assert 'Download Station coverage (CSV)' in labels
     assert any(e.label=='Downloads — tables and diagnostics' for e in app.expander)

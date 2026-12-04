@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 from page_controls import PageControls
 from archive_paths import configured_paths
-from archive_availability import coverage, latest_dates, seed_dates, preflight
+from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from forecast_archive import refs_root_control
 from config import (MODELS, PERCENTILES, FORECAST_PROJECTION_GROUPS,
     get_available_elements, get_available_obs_sources, get_available_category_sets,
@@ -19,7 +19,8 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
     elements = get_available_elements(model)
     if not elements:
         st.sidebar.error(f'No elements configured for {model}'); st.stop()
-    element = ui.selectbox('Element', elements, key='ui_element')
+    forecast_coverage, element_labels = forecast_element_choices(archive_root, [model], elements, refs_root)
+    element = ui.selectbox('Element', elements, key='ui_element', format_func=element_labels.__getitem__)
     element_cfg = get_element_config(element)
     obs = ui.selectbox('Verification Source', get_available_obs_sources(element), key='ui_obs')
     model_is_probabilistic = is_probabilistic(model, element)
@@ -46,7 +47,7 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
         forecast_projection = f'{forecast_projection_start} through {forecast_projection_end}'
         low,high=forecast_lead_range
         st.sidebar.caption(f'Use all available leads {">" if low else "≥"}{low} through {high} h. Missing projections are skipped.')
-    sources=[coverage(archive_root,name,element,refs_root) for name in [model,obs]]
+    sources = [*forecast_coverage[element], coverage(archive_root, obs, element, refs_root)]
     default_start,default_end=latest_dates(sources)
     seed_dates(page_key,[f'{page_key}_ui_start_date',f'{page_key}_ui_end_date'],
                [default_start,default_end],(model,element,obs,archive_root,refs_root))

@@ -24,7 +24,7 @@ from color_scales import render_colorbar, scale_controls, scale_units, clipping_
 from comparison_plots import (plot_group_scores, plot_probability_comparison,
                               station_difference_map)
 
-from archive_availability import coverage, latest_dates, seed_dates, preflight
+from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from page_controls import PageControls
 from station_selection import station_ids_input, parse_station_ids, sync_map_selection
 from station_metadata import normalize_station_metadata, network_elevation_controls, station_context_table
@@ -44,7 +44,8 @@ common=[e for e in get_available_elements(model_a) if e in get_available_element
 if not common:
     show_feedback("Model Comparison", dict(model_a=model_a, model_b=model_b))
     st.warning('These models have no configured elements in common.');downloads.stop()
-element=ui.sidebar.selectbox('Shared element',common,key='compare_element')
+forecast_coverage, element_labels = forecast_element_choices(archive_root, [model_a, model_b], common, refs_root)
+element = ui.sidebar.selectbox('Shared element', common, key='compare_element', format_func=element_labels.__getitem__)
 cfg=get_element_config(element)
 obs=ui.sidebar.selectbox('Verification Source',get_available_obs_sources(element),key=f'compare_obs_{element}')
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
@@ -55,7 +56,7 @@ label_b=f'B: {model_b.upper()}' + (f' p{percentile_b}' if prob_b else '')
 if model_a==model_b and percentile_a==percentile_b:
     st.info('The models and point forecasts are identical; an offset can still compare different runs.')
 
-sources=[coverage(archive_root,name,element,refs_root) for name in [model_a,model_b,obs]]
+sources = [*forecast_coverage[element], coverage(archive_root, obs, element, refs_root)]
 default_start,default_end=latest_dates(sources)
 seed_dates('compare',['compare_start','compare_end'],[default_start,default_end],
            (model_a,model_b,obs,element,archive_root,refs_root))

@@ -3,7 +3,7 @@ from data_downloads import DataDownloads
 downloads = DataDownloads('storm')
 """Single-run spatial snapshots, uncertainty diagnostics, and station plumes."""
 from archive_paths import configured_paths
-from archive_availability import coverage, latest_dates, seed_dates, preflight
+from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -52,7 +52,9 @@ st.caption('Explore one model run across stations and forecast projections. All 
 archive_root = configured_paths()['archive_root']
 model = ui.sidebar.selectbox('Model', MODELS)
 available_elements = [e for e in get_available_elements(model) if e in STORM_ELEMENTS]
-element = ui.sidebar.selectbox('Element', available_elements)
+primary_refs_root = refs_root_control(ui.sidebar, archive_root, model == 'refs')
+forecast_coverage, element_labels = forecast_element_choices(archive_root, [model], available_elements, primary_refs_root)
+element = ui.sidebar.selectbox('Element', available_elements, format_func=element_labels.__getitem__)
 cfg = get_element_config(element).copy()
 daily = element in ['maxt','mint']
 if daily:cfg['units']='°F'
@@ -104,7 +106,9 @@ except Exception as exc:
     st.warning('Station metadata could not be opened. Ask the administrator to check the metadata file, or use stations selected from Map Explorer.')
     metadata = pd.DataFrame()
 
-sources=[coverage(archive_root,name,element,refs_root) for name in [model,obs]+([model_b] if model_b else [])]
+sources = [*forecast_coverage[element], coverage(archive_root, obs, element, refs_root)]
+if model_b:
+    sources.append(coverage(archive_root, model_b, element, refs_root))
 default_start,default_end=latest_dates(sources)
 default_init=sources[0].last_init or pd.Timestamp(default_start)
 seed_dates('storm',['storm_Plot Start Date','storm_Plot End Date','storm_init_date'],

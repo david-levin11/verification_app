@@ -2,6 +2,8 @@
 import matplotlib.pyplot as plt
 import numpy as np
 import streamlit as st
+from chart_downloads import render_chart
+from station_map import comparison_station_map
 from wind_verification import (DIRECTION_LABELS, direction_exceedance,
                                grouped_direction_scores)
 from chart_downloads import render_chart

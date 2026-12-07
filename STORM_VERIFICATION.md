@@ -59,7 +59,7 @@ and point errors can be downloaded as CSV. If no B run or shared cases exist,
 diagnostics explain the empty comparison and the primary results remain usable.
 
 Storm Specific Zoom explores one archived model initialization. Choose the element,
-event dates, observation tolerance, and either the shared Map Explorer selection
+event dates, observation tolerance, and either the shared Verification Overview selection
 or metadata filters. Network and elevation filters have
 no station cap. Generate the analysis to load the run; changing inputs leaves the
 saved result labeled with its original settings until you generate again.
@@ -82,7 +82,7 @@ observed-speed minimum for the direction map.
 Circles require valid coordinates and a value for the selected display. Missing
 observations do not suppress forecast-only map information. Click a station to
 populate Station detail; this selection is local to the storm page. Zoom controls
-and optional wheel zoom work as in Map Explorer, and selections preserve the camera.
+and optional wheel zoom work as in Verification Overview, and selections preserve the camera.
 On probability maps, green outlines indicate observed events, purple non-events,
 and gray missing observations. Gold identifies the selected detail station.
 
@@ -221,8 +221,8 @@ selected from NBMQMD, retains uncertainty maps and endpoint quantile intervals.
 
 Select **Model Init Date** from the calendar and **Model Init Hour (UTC)** from
 the model-dependent dropdown. NBM/NBM_EXP core products use 01/07/13/19Z;
-NBMQMD, NBMQMD_EXP, HRRR, RRFS and REFS offer 00/06/12/18Z. Deterministic NBM
-MaxT/MinT/precipitation use their QMD source hours. URMA offers three-hour cycles;
+NBMQMD and deterministic NBM fields sourced from QMD offer 00/12Z.
+NBMQMD_EXP, HRRR, RRFS, and REFS offer 00/06/12/18Z. URMA offers three-hour cycles;
 NDFD offers all UTC hours because its archive reference hours are not restricted
 to the other models' cycle schedules. These are selection controls, not a new
 forecast-hour filter or a guarantee that every offered run is in the archive.

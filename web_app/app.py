@@ -1,4 +1,5 @@
 import streamlit as st
+from feedback_form import show_feedback
 
 
 st.set_page_config(
@@ -10,6 +11,7 @@ st.set_page_config(
 
 def home():
     st.title("Alaska Point Verification Dashboard")
+    show_feedback("Home")
     st.markdown(
         """
         Verify archived Alaska forecasts against station observations.

@@ -183,10 +183,10 @@ def colorbar(limits, label, colors, values=(), stepped=False, boundaries=None, i
     return fig
 
 
-def render_colorbar(fig):
+def render_colorbar(png, name):
     """Center the compact legend in the same full-width container as the map."""
     import streamlit as st
-    from chart_downloads import render_chart
-    with st.container(horizontal=True, horizontal_alignment='center'):
-        with st.container(width=600):
-            render_chart(fig, 'map color scale', width=600)
+    from chart_downloads import render_png
+
+    with st.container(horizontal_alignment='center'):
+        render_png(png, name, width=600)

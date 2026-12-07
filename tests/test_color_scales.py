@@ -118,18 +118,13 @@ st.session_state['limits']=scale_controls(ui,[-.1,.2,4.],element,metric)
 
 @pytest.mark.parametrize('metric', ['mae', 'pod', 'far'])
 def test_sequential_markers_match_compact_stepped_legend_including_boundaries(metric):
-    from maps import show_map_legend
-    from unittest.mock import patch
+    from maps import map_legend
     limits = (0., 1.)
     values = [-1., .01, .19, .2, .39, .4, .6, .8, 1., 2.]
     frame = pd.DataFrame({metric: values})
     styled, _, _ = add_map_style_columns(frame, metric, limits)
-    captured = []
-    with patch('chart_downloads.render_chart', side_effect=lambda fig, name, **kw: captured.append((fig, kw))):
-        show_map_legend(frame, metric, limits)
-    fig, arguments = captured[0]
+    fig = map_legend(frame, metric, limits)
     bar = fig.axes[0]._colorbar
-    assert arguments['width'] == 600
     assert fig.get_size_inches().tolist() == [6., .8]
     assert bar.extend == 'both' and bar.cmap.N == 5
     assert bar.ax.xaxis.label.get_fontsize() == 8
@@ -161,9 +156,9 @@ def test_storm_steps_match_legend_and_signed_scales_remain_continuous():
 
 @pytest.mark.parametrize('limits',[(0,1),(0,4.7),(0,1000)])
 def test_count_colorbar_uses_integer_ticks(limits):
-    from color_scales import colorbar
-    import matplotlib.pyplot as plt
-    fig=colorbar(limits,'Observed events (cases)',['white','blue'],stepped=True,integer_ticks=True)
+    from maps import map_legend
+    frame = pd.DataFrame({'zero_probability_events': [0, 1]})
+    fig = map_legend(frame, 'zero_probability_events', limits, 'cases')
     ticks=fig.axes[0].get_xticks()
     assert len(ticks)>=2
     assert all(float(tick).is_integer() for tick in ticks)

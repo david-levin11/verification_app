@@ -2,17 +2,18 @@
 import pandas as pd
 import streamlit as st
 
-# alaska_verification archiver_config.NBM_START_HOURS / HERBIE_CYCLES,
-# run_model_archiver cycle validation, and nbm_deterministic.source_model.
-# Source revision: 11da34de1c4e536a81bcbf173f29517b3d96cd66.
+# The daily launcher sets the first cycle, and HERBIE_CYCLES sets its stride.
+# NBM deterministic intervals use the QMD source schedule.
+# alaska_verification revision: 97599e436d956e3663ebb78b0dfb9ed27099adc3.
 QMD_NBM_ELEMENTS={'maxt','mint','minrh','precip6hr','precip24hr'}
 
 
 def initialization_hours(model,element):
-    if model=='nbm' and element=='minrh':return [0,12]
     source='nbmqmd' if model=='nbm' and element in QMD_NBM_ELEMENTS else model
     if source in ['nbm','nbm_exp']:return [1,7,13,19]
-    if source in ['nbmqmd','nbmqmd_exp','hrrr','rrfs','refs']:return [0,6,12,18]
+    if source=='nbmqmd':return [0,12]
+    # Experimental QMD is run separately and can start on either 12-hour sequence.
+    if source in ['nbmqmd_exp','hrrr','rrfs','refs']:return [0,6,12,18]
     if source=='urma':return list(range(0,24,3))
     # NDFD references can occur at any hour; do not invent a four-cycle schedule.
     return list(range(24))
@@ -32,5 +33,5 @@ def initialization_controls(ui,model,element,default=None):
         index=hours.index(default.hour) if default.hour in hours else 0,
         format_func=lambda value:f'{value:02d}Z',key='storm_init_hour')
     if model=='nbm' and element in QMD_NBM_ELEMENTS:
-        st.caption('This NBM element is archived from QMD and uses QMD initialization hours.')
+        st.caption('This NBM element uses the daily QMD archive cycles at 00Z and 12Z.')
     return pd.Timestamp(day)+pd.Timedelta(hours=hour)

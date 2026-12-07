@@ -57,7 +57,7 @@ def render_reference_guide(ui,model_a,model_b,element,offset,tolerance):
                    +f'. Typical {model_b.upper()} hours: '+', '.join(f'{h:02d}Z' for h in b_hours)
                    +'. These are schedule examples, not a check that a run exists in the selected archive.')
         if (model_a=='nbm' or model_b=='nbm') and element in QMD_NBM_ELEMENTS:
-            st.caption('This NBM element uses QMD source initialization hours; NBM wind/gust use 01, 07, 13, 19Z. NBM MinRH uses 00/12Z.')
+            st.caption('This NBM element uses QMD source initialization hours; NBM wind/gust use 01, 07, 13, 19Z. These QMD-sourced fields use 00/12Z.')
         a_hour=ui.selectbox('Example Model A hour (UTC)',a_hours,format_func=lambda hour:f'{hour:02d}Z',
                             key=f'offset_example_a_{model_a}_{model_b}_{element}')
         row=next(row for row in rows if row['a_hour']==a_hour)
@@ -73,7 +73,7 @@ def render_reference_guide(ui,model_a,model_b,element,offset,tolerance):
         st.caption('This button updates only the offset controls; it does not run verification. '
                    'One fixed offset applies to every A run. An example that fits one A hour may not fit all A hours.')
         st.write('For NDFD A at 00Z or 12Z: NBM wind at the previous 19Z or same-day 07Z uses −5 h; '
-                 'NBMQMD at the previous 18Z or same-day 06Z uses −6 h. '
+                 'the preceding NBMQMD run at the previous 12Z or same-day 00Z uses −12 h. '
                  'With offset 0 and tolerance ±1 h, NBM 01Z can match NDFD 00Z; choose an explicit earlier offset if that is your intent.')
         st.caption('Reference tolerance allows a run near the requested B initialization; observation tolerance allows an observation near a valid time/window endpoint. '
                    'They serve different purposes. For a shared valid time, an earlier B run has a longer lead (B lead = A lead − actual offset). '

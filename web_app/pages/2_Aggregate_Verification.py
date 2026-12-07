@@ -1,7 +1,8 @@
+from chart_downloads import render_chart
 from data_downloads import DataDownloads
 downloads = DataDownloads('aggregate')
 import streamlit as st
-from chart_downloads import render_chart
+from feedback_form import show_feedback
 
 from sidebar_controls import shared_sidebar_controls
 from page_controls import PageControls
@@ -35,6 +36,7 @@ st.title("Selected-Site Verification")
 # ---------------------------------------------------------------------
 
 controls = shared_sidebar_controls(show_category_set=True, page_key="aggregate")
+show_feedback("Aggregate Verification", controls)
 
 archive_root = controls["archive_root"]
 model = controls["model"]

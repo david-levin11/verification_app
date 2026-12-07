@@ -2,6 +2,7 @@ from data_downloads import DataDownloads
 downloads = DataDownloads('map')
 from archive_paths import configured_paths
 import streamlit as st
+from feedback_form import show_feedback
 import pandas as pd
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from wind_event_panel import apply_wind_subset, show_compass_agreement, show_win
 from archive_files import gust_observation_coverage
 from pairing import build_verification_pairs
 from metrics import compute_station_metrics
-from maps import plot_station_metric_map, show_map_legend, METRIC_COLOR_CONFIG
+from maps import plot_station_metric_map, METRIC_COLOR_CONFIG
 from probability_overview import (build_probability_overview, render_probability_overview,
     probability_map_rows, PROBABILITY_MAP_METRICS, EXPLANATIONS)
 from config import is_probabilistic
@@ -70,6 +71,7 @@ def show_coverage_diagnostics(candidate_stations,modeldf,obdf,merged,station_met
 # ---------------------------------------------------------------------
 
 controls = shared_sidebar_controls(show_category_set=False, page_key="map")
+show_feedback("Map Explorer", controls)
 
 archive_root = controls["archive_root"]
 model = controls["model"]
@@ -395,9 +397,9 @@ if "station_metrics" in st.session_state:
             plotted_metrics = display_metrics.dropna(subset=[c for c in ['latitude','longitude',selected_metric] if c in station_metrics])
             limits = scale_controls(ui, plotted_metrics[selected_metric], display_element, selected_metric)
         st.caption("Click a station to select it; click again to deselect. Selected stations have a gold outline.")
-        plot_station_metric_map(display_metrics, selected_metric, limits, display_element)
+        plot_station_metric_map(display_metrics, selected_metric, limits, display_element,
+                                units=scale_units(display_element, selected_metric))
         if limits is not None:
-            show_map_legend(plotted_metrics, selected_metric, limits, scale_units(display_element, selected_metric), display_element)
             clipping_caption(plotted_metrics[selected_metric], limits)
         show_selected_stations(canonical_station_metadata(
             station_meta, st.session_state.get('map_station_crosswalk', {})

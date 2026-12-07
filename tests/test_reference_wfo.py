@@ -47,7 +47,7 @@ def test_fallback_keeps_metadata_ids_independent_and_missing_stations_are_not_in
 def test_offset_examples_day_rollover_tolerances_and_source_elements():
     nbm=typical_hours('nbm','wind');qmd=typical_hours('nbmqmd','wind');ndfd=typical_hours('ndfd','wind')
     assert nbm==[1,7,13,19] and ndfd==[0,12]
-    assert typical_hours('nbm','mint')==qmd
+    assert typical_hours('nbm','mint')==qmd==[0,12]
     assert typical_hours('nbm','minrh')==[0,12]
     rows=cycle_matches(ndfd,nbm,-5,0)
     assert all(row['compatible'] for row in rows)
@@ -55,10 +55,11 @@ def test_offset_examples_day_rollover_tolerances_and_source_elements():
     assert rows[1]['b_hour']==7 and rows[1]['b_day']==0
     assert not any(row['compatible'] for row in cycle_matches(ndfd,nbm,-6,0))
     assert all(row['compatible'] for row in cycle_matches(ndfd,nbm,-6,1))
-    assert all(row['compatible'] for row in cycle_matches(ndfd,qmd,-6,0))
+    assert not any(row['compatible'] for row in cycle_matches(ndfd,qmd,-6,0))
+    assert all(row['compatible'] for row in cycle_matches(ndfd,qmd,-12,0))
     assert cycle_matches(ndfd,nbm,0,1)[0]['actual_offset']==1
     assert earlier_offsets(0,nbm)==[-5,-11,-17,-23]
-    assert earlier_offsets(0,qmd)==[0,-6,-12,-18]
+    assert earlier_offsets(0,qmd)==[0,-12,-24,-36]
     assert len([r for r in cycle_matches(nbm,ndfd,-1,0) if r['compatible']])==2
     assert cycle_matches([0],qmd,-72,0)[0]['b_day']==-3
 

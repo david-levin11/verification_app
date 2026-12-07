@@ -16,8 +16,8 @@ editable in the app. See [LOCAL_CONFIGURATION.md](LOCAL_CONFIGURATION.md).
   scheduled cycles (default ±1 hour). The paired-data preview shows actual
   references, forecast hours, offsets, and deviations from the requested offset.
 
-An NDFD reference at June 1 00 UTC verifying June 2 00 UTC can match NBM from
-May 31 18 UTC with a -6-hour offset. Their leads are 24 and 30 hours, and they
+An NDFD wind reference at June 1 00 UTC verifying June 2 00 UTC can match NBM
+wind from May 31 19 UTC with a -5-hour offset. Their leads are 24 and 29 hours, and they
 receive exactly the same observation. The lead filter applies to Model A;
 Model B is not incorrectly restricted to Model A's forecast-hour list.
 

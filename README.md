@@ -111,8 +111,9 @@ fit only some A hours; schedule warnings are advisory, never matching restrictio
 Actual archived runs, shared targets, lead coverage, and observations still decide
 which cases can be verified.
 
-For NDFD A at 00/12Z, NBM wind B at the previous 19Z/same-day 07Z uses **−5 h**;
-NBMQMD B at previous 18Z/same-day 06Z uses **−6 h**. Offset 0 with reference
+For NDFD A at 00/12Z, the preceding NBM wind B run at previous-day 19Z or
+same-day 07Z uses **−5 h**. The preceding NBMQMD B run at previous-day 12Z or
+same-day 00Z uses **−12 h**. Offset 0 with reference
 tolerance ±1 h may select the later NBM 01Z for NDFD 00Z. The guide uses the
 configured source for each element: NBM QMD-source temperature/precipitation
 fields have different initialization hours from NBM wind/gust; NBM MinRH uses

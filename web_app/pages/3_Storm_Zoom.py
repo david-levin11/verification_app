@@ -1,13 +1,14 @@
+from chart_downloads import figure_png, render_chart
 from data_downloads import DataDownloads
 downloads = DataDownloads('storm')
 """Single-run spatial snapshots, uncertainty diagnostics, and station plumes."""
 from archive_paths import configured_paths
-from archive_availability import coverage, latest_dates, seed_dates, preflight
+from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import streamlit as st
-from chart_downloads import render_chart
+from feedback_form import show_feedback
 from config import (MODELS, PERCENTILES, get_available_elements, get_available_obs_sources,
                     get_element_config, is_probabilistic)
 from data_loader import fetch_data
@@ -54,7 +55,9 @@ st.caption('Explore one model run across stations and forecast projections. All 
 archive_root = configured_paths()['archive_root']
 model = ui.sidebar.selectbox('Model', MODELS)
 available_elements = [e for e in get_available_elements(model) if e in STORM_ELEMENTS]
-element = ui.sidebar.selectbox('Element', available_elements)
+primary_refs_root = refs_root_control(ui.sidebar, archive_root, model == 'refs')
+forecast_coverage, element_labels = forecast_element_choices(archive_root, [model], available_elements, primary_refs_root)
+element = ui.sidebar.selectbox('Element', available_elements, format_func=element_labels.__getitem__)
 cfg = get_element_config(element).copy()
 daily = element in ['maxt','mint']
 if daily:cfg['units']='°F'
@@ -106,7 +109,9 @@ except Exception as exc:
     st.warning('Station metadata could not be opened. Ask the administrator to check the metadata file, or use stations selected from Verification Overview.')
     metadata = pd.DataFrame()
 
-sources=[coverage(archive_root,name,element,refs_root) for name in [model,obs]+([model_b] if model_b else [])]
+sources = [*forecast_coverage[element], coverage(archive_root, obs, element, refs_root)]
+if model_b:
+    sources.append(coverage(archive_root, model_b, element, refs_root))
 default_start,default_end=latest_dates(sources)
 default_init=sources[0].last_init or pd.Timestamp(default_start)
 seed_dates('storm',['storm_Plot Start Date','storm_Plot End Date','storm_init_date'],
@@ -143,6 +148,8 @@ context=dict(model=model,element=element,obs=obs,percentile=percentile,threshold
     operator=operator,minutes=minutes,init=init_text,start=start,end=end,stations=stations,
     archive_root=archive_root,refs_root=refs_root,metadata_path=metadata_path,compare_enabled=compare_enabled,
     model_b=model_b,percentile_b=percentile_b,offset_hours=offset_hours,reference_hours=reference_hours)
+
+show_feedback("Storm Specific Zoom", context)
 
 if st.button('Generate Storm Timeseries',type='primary',disabled=not can_run):
     try:
@@ -284,25 +291,27 @@ with spatial:
             map_snapshot=map_snapshot.merge(comparison_snapshot[['station_id','target_time','absolute_error_difference']],
                 on=['station_id','target_time'],how='inner',validate='one_to_one')
         st.caption(f'{len(map_snapshot):,} shared matched stations at this snapshot.')
-    if metric=='angular_error':
-        minimum=ui.number_input('Minimum observed speed for direction (kt)',min_value=0.,value=5.,step=1.,key='storm_direction_minimum')
-        map_snapshot.loc[map_snapshot.obs_value.lt(minimum),'angular_error']=np.nan
-        st.caption('Direction errors use archived directions and exclude calm/nonpositive forecast or observed speeds.')
-    highlighted=[]
-    if metric=='forecast_probability':
-        map_snapshot=probability_outcomes(map_snapshot)
-        highlighted=ui.multiselect('Observed outcomes to highlight',HIGHLIGHTS,default=HIGHLIGHTS,
-            key='storm_probability_highlights')
-        only_highlighted=ui.checkbox('Show only highlighted outcomes',key='storm_probability_only_highlighted')
-        counts=map_snapshot.probability_outcome.value_counts()
-        st.caption(f'Observed events with non-zero probability: {counts.get(POSITIVE_EVENT,0):,}; '
-                   f'with zero probability: {counts.get(ZERO_EVENT,0):,}; '
-                   f'without a matched observation: {counts.get(UNKNOWN,0):,}.')
-        if only_highlighted:
-            map_snapshot=map_snapshot[map_snapshot.probability_outcome.isin(highlighted)].copy()
-            if not highlighted:st.info('Choose at least one observed outcome to show stations.')
-        st.caption('Zero means exactly zero in the probability estimate; small non-zero probabilities remain non-zero. '
-                   'These outcomes describe this snapshot; reliability requires many cases.')
+    # Keep the map at a stable position when display-specific controls appear.
+    with st.container():
+        if metric=='angular_error':
+            minimum=ui.number_input('Minimum observed speed for direction (kt)',min_value=0.,value=5.,step=1.,key='storm_direction_minimum')
+            map_snapshot.loc[map_snapshot.obs_value.lt(minimum),'angular_error']=np.nan
+            st.caption('Direction errors use archived directions and exclude calm/nonpositive forecast or observed speeds.')
+        highlighted=[]
+        if metric=='forecast_probability':
+            map_snapshot=probability_outcomes(map_snapshot)
+            highlighted=ui.multiselect('Observed outcomes to highlight',HIGHLIGHTS,default=HIGHLIGHTS,
+                key='storm_probability_highlights')
+            only_highlighted=ui.checkbox('Show only highlighted outcomes',key='storm_probability_only_highlighted')
+            counts=map_snapshot.probability_outcome.value_counts()
+            st.caption(f'Observed events with non-zero probability: {counts.get(POSITIVE_EVENT,0):,}; '
+                       f'with zero probability: {counts.get(ZERO_EVENT,0):,}; '
+                       f'without a matched observation: {counts.get(UNKNOWN,0):,}.')
+            if only_highlighted:
+                map_snapshot=map_snapshot[map_snapshot.probability_outcome.isin(highlighted)].copy()
+                if not highlighted:st.info('Choose at least one observed outcome to show stations.')
+            st.caption('Zero means exactly zero in the probability estimate; small non-zero probabilities remain non-zero. '
+                       'These outcomes describe this snapshot; reliability requires many cases.')
     map_data,view,limits=snapshot_map_data(map_snapshot,result['metadata'],metric,element=saved['element'])
     if map_data.empty:
         st.info('No stations meet the selected map display and outcome filters with valid coordinates and values. Other graphics and downloads remain available.')
@@ -310,14 +319,15 @@ with spatial:
         limits = scale_controls(ui, map_data[metric], saved['element'], metric)
         map_data,view,_ = snapshot_map_data(map_snapshot,result['metadata'],metric,limits,element=saved['element'])
         if metric=='forecast_probability':map_data=highlight_outcomes(map_data,highlighted)
-        clipping_caption(map_data[metric], limits)
+        with st.container():
+            clipping_caption(map_data[metric], limits)
         unit = ('percentile' if metric=='observed_percentile' else 'probability (0–1)' if metric=='forecast_probability'
                 else 'degrees' if metric=='angular_error' else spread_units
                 if metric in ['error','absolute_error','median_error','absolute_error_difference'] or metric.startswith('width_') else cfg['units'])
         st.caption(f'{len(map_data)} stations plotted. Click a station to populate Station detail.')
-        render_storm_map(map_data,metric,view,result['generation'])
-        fig=map_colorbar(metric,limits,map_label,unit,map_data[metric],element=saved['element'])
-        render_colorbar(fig)
+        legend = figure_png(map_colorbar(metric, limits, map_label, unit, map_data[metric], element=saved['element']))
+        render_storm_map(map_data, metric, view, result['generation'], colorbar_png=legend)
+        render_colorbar(legend, 'storm snapshot color scale')
         if metric=='forecast_probability':
             st.caption('Green outline with +: event observed with non-zero probability. Red outline with !: event observed with zero probability. '
                        'Gray: other outcomes; the tooltip identifies missing observations. Gold marks the selected station. '
@@ -355,7 +365,7 @@ with evolution:
     st.caption(f'Each {period} uses its available stations unless the fixed-station option is enabled. Counts are shown explicitly; '
                f'interval widths and coverage use the same eligible stations within each {period}.')
     fig=plot_evolution(summary,available_intervals(cases),spread_units,date_based=daily)
-    render_chart(fig, 'storm verification evolution')
+    render_chart(fig, 'storm evolution')
     downloads.add(summary,hide_index=True,use_container_width=True, name='Storm evolution')
 with detail:
     if daily:
@@ -406,7 +416,7 @@ with detail:
             intervals=[('5','95'),('10','90'),('25','75')] if probabilistic else None)
     if fig is not None:
         if saved['element'] in ['rh','minrh']:fig.axes[0].set_ylim(0,100)
-        render_chart(fig, 'storm station detail')
+        render_chart(fig, f'storm station plot {station}')
     if report_plume:
         st.caption('The station plume answers the question: “How did the forecast distribution compare with all observed reports during the requested period?” Small red points show every available report at its actual UTC timestamp; larger red points identify observations used for verification. Darker shading spans p25–p75, lighter shading p5–p95, and the central line is p50. Reports between forecast projections provide visual context; matching, scores, and ensemble completeness rules are unchanged.')
     if probabilistic and not (comparing and not shared.empty):

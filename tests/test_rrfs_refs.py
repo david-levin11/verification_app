@@ -22,8 +22,12 @@ def fixture(root,element='wind',custom=False):
     init=pd.Timestamp('2026-09-30 18:00')
     leads=[6,42,48,54,60]
     expected=[14,14,13,12,6]
-    scalar={'wind':'wind_speed_kt','gust':'wind_gust_kt','rh':'rh','precip6hr':'precip_6h'}[element]
+    scalar={'wind':'wind_speed_kt','gust':'wind_gust_kt','rh':'rh','precip6hr':'precip_6h',
+            'temp2m':'temp_2m_f'}[element]
     variable=scalar
+    operator = '<' if element in ['rh', 'temp2m'] else '>'
+    threshold = 32. if element == 'temp2m' else 25.
+    point_value = -15. if element == 'temp2m' else 25.
     derived=root/'custom_derived' if custom else root/'derived/refs'
     model=root/'model'
     rows=[];det=[];obs=[]
@@ -32,10 +36,11 @@ def fixture(root,element='wind',custom=False):
             valid=init+pd.Timedelta(hours=lead)
             row=dict(station_id=station,ensemble_init_time=init,ensemble_forecast_hour=lead,
                 valid_time=valid,value_column=variable,n_expected=count,n_available=count,complete=True,
-                mean=20.,spread=5.,probability_operator='<' if element=='rh' else '>',require_complete=True,
-                statistics_config=json.dumps(dict(operator='<' if element=='rh' else '>',thresholds=[25.])),
-                prob_lt_25=.125 if element=='rh' else np.nan,prob_gt_25=.375 if element!='rh' else np.nan)
-            row.update({f'p{p}':float(p)/2 for p in [5,10,25,50,75,90,95]})
+                mean=20.,spread=5.,probability_operator=operator,require_complete=True,
+                statistics_config=json.dumps(dict(operator=operator,thresholds=[threshold])))
+            row[f'prob_{"lt" if operator=="<" else "gt"}_{threshold:g}'] = (
+                .875 if element == 'temp2m' else .125 if element == 'rh' else .375)
+            row.update({f'p{p}':point_value + (p-50)/2 for p in [5,10,25,50,75,90,95]})
             # One genuine missing-member case; +60 with 6/6 remains valid.
             if station=='B' and lead==42:
                 row.update(n_available=count-1,complete=False)
@@ -44,15 +49,18 @@ def fixture(root,element='wind',custom=False):
                 other=row.copy();other['value_column']='wind_gust_kt' if element=='wind' else 'wind_speed_kt'
                 other.update({f'p{p}':999. for p in [5,10,25,50,75,90,95]})
                 rows.append(other)
-            det.append(dict(station_id=station,init_time=init,valid_time=valid,forecast_hour=lead,**{scalar:25.},wind_dir_deg=180.))
+            det.append(dict(station_id=station,init_time=init,valid_time=valid,forecast_hour=lead,**{scalar:point_value},wind_dir_deg=180.))
             ob=dict(stid=station,valid_time=valid-pd.Timedelta(minutes=7))
             if element=='precip6hr':ob.update(end_time=ob['valid_time'],start_time=ob['valid_time']-pd.Timedelta(hours=6),precip_total=25.)
-            else:ob[{'wind':'obs_wind_speed_kts','gust':'obs_wind_gust_kts','rh':'rh'}[element]]=25.
+            else:ob[{'wind':'obs_wind_speed_kts','gust':'obs_wind_gust_kts','rh':'rh','temp2m':'temp_2m_f'}[element]]=point_value
             obs.append(ob)
     source='wind' if element=='gust' else element
-    for folder,frame,times in [(derived/source,pd.DataFrame(rows),'ensemble_init_time'),
-                                (model/'rrfs'/source,pd.DataFrame(det),'init_time'),
-                                (model/'obs'/source,pd.DataFrame(obs),'valid_time')]:
+    archives = [(derived/source, pd.DataFrame(rows), 'ensemble_init_time'),
+                (model/'rrfs'/source, pd.DataFrame(det), 'init_time'),
+                (model/'obs'/source, pd.DataFrame(obs), 'valid_time')]
+    if element == 'temp2m':
+        archives.append((model/'hrrr'/source, pd.DataFrame(det), 'init_time'))
+    for folder,frame,times in archives:
         folder.mkdir(parents=True,exist_ok=True)
         for month,part in frame.groupby(frame[times].dt.strftime('%Y_%m')):
             part.to_parquet(folder/f'{month}_archive.parquet',index=False)
@@ -62,13 +70,13 @@ def fixture(root,element='wind',custom=False):
     return model,derived,init,meta
 
 
-@pytest.mark.parametrize('element',['wind','gust','rh','precip6hr'])
+@pytest.mark.parametrize('element',['wind','gust','rh','precip6hr','temp2m'])
 @pytest.mark.parametrize('custom',[False,True])
 def test_both_loaders_all_leads_shared_scores_and_actual_member_counts(tmp_path,element,custom):
     root,derived,init,_=fixture(tmp_path,element,custom)
     kwargs={'refs_root':derived} if custom else {}
     a,b,o,warnings=load_comparison_data(root,'refs','rrfs','obs',element,date(2026,10,1),date(2026,10,3),['A','B'],**kwargs)
-    assert len(a)==10 and set(a.value_column)=={{'wind':'wind_speed_kt','gust':'wind_gust_kt','rh':'rh','precip6hr':'precip_6h'}[element]}
+    assert len(a)==10 and set(a.value_column)=={{'wind':'wind_speed_kt','gust':'wind_gust_kt','rh':'rh','precip6hr':'precip_6h','temp2m':'temp_2m_f'}[element]}
     assert a.ensemble_eligible.sum()==9
     assert a.loc[a.forecast_hour.eq(60),'n_available'].eq(6).all()
     assert a.loc[a.forecast_hour.eq(60),'complete'].all()
@@ -76,15 +84,21 @@ def test_both_loaders_all_leads_shared_scores_and_actual_member_counts(tmp_path,
     assert a.loc[~a.ensemble_eligible,get_percentile_columns(element)['50']].isna().all()
     cases,d=comparison_cases(a,b,o,'refs','rrfs',element,'50',None)
     assert len(cases)==9 and cases.a_forecast_hour.eq(60).sum()==2
-    table,sa,sb=comparison_scores(cases,element,25,'<' if element=='rh' else '>',True,False)
+    operator = '<' if element in ['rh', 'temp2m'] else '>'
+    threshold = 32. if element == 'temp2m' else 25.
+    table,sa,sb=comparison_scores(cases,element,threshold,operator,True,False)
     assert sa['n_prob']==9 and sa['mae']==0 and sb['mae']==0
     av=cases[[c for c in cases if c.startswith('a_')]].rename(columns=lambda c:c[2:])
-    details=forecast_probability_details(av,element,25,'<' if element=='rh' else '>')
-    np.testing.assert_allclose(details.forecast_prob,.125 if element=='rh' else .375)
+    details=forecast_probability_details(av,element,threshold,operator)
+    np.testing.assert_allclose(details.forecast_prob,.875 if element=='temp2m' else .125 if element=='rh' else .375)
     assert details.probability_source.eq('archived member probability').all()
     loaded,observations,message=fetch_data('Storm Specific Zoom','refs','obs',date(2026,10,1),date(2026,10,3),
         ['A','B'],[],init,{},'50',element=element,archive_root=root,**kwargs)
-    storm=build_storm_cases(loaded,observations,'refs','obs',element,init,'50',threshold=25,operator='<' if element=='rh' else '>')
+    storm=build_storm_cases(loaded,observations,'refs','obs',element,init,'50',threshold=threshold,operator=operator)
+    if element == 'temp2m':
+        assert 'temp2m' in get_available_elements('hrrr')
+        assert storm.obs_time_offset_minutes.eq(-7).all()
+        assert storm.obs_value.eq(-15.).all()
     assert len(storm)==9 and storm.forecast_hour.eq(60).sum()==2
     assert storm.probability_source.eq('archived member probability').all()
     assert '1 of 10' in message
@@ -144,8 +158,10 @@ def test_mixed_old_and_new_precip_files_keep_schema_specific_missing_values(tmp_
     np.testing.assert_allclose(result.verification_precip_6h,[1.,2.,.5,np.nan],equal_nan=True)
 
 
-@pytest.mark.parametrize('element',['wind','gust','rh','precip6hr'])
-@pytest.mark.parametrize('model',['rrfs','refs'])
+@pytest.mark.parametrize('model,element', [
+    (model, element) for model in ['rrfs', 'refs']
+    for element in ['wind', 'gust', 'rh', 'precip6hr', 'temp2m']
+] + [('hrrr', 'temp2m')])
 def test_models_run_all_four_pages(tmp_path,monkeypatch,element,model):
     from streamlit.testing.v1 import AppTest
     import storm_visuals
@@ -176,7 +192,7 @@ def test_models_run_all_four_pages(tmp_path,monkeypatch,element,model):
     app.selectbox(key='storm_Model').set_value(model).run()
     app.selectbox(key='storm_Element').set_value(element).run()
     app.checkbox(key='storm_compare_enabled').set_value(True).run()
-    app.selectbox(key='storm_model_b').set_value('refs' if model=='rrfs' else 'rrfs').run()
+    app.selectbox(key='storm_model_b').set_value('rrfs' if model=='refs' else 'refs').run()
     app.secrets.setdefault('local',{})['refs_root']=str(derived)
     if model=='refs':app.selectbox(key=f'storm_percentile_{element}').set_value('50')
     _selected_init=pd.Timestamp(str(init))
@@ -202,4 +218,7 @@ def test_models_run_all_four_pages(tmp_path,monkeypatch,element,model):
     assert not app.exception and not app.error,[e.value for e in app.exception]+[e.value for e in app.error]
     result=app.session_state['comparison_result']
     assert len(result['cases'])==9 and result['summary_a']['n_prob']==9
+    if element == 'temp2m':
+        assert app.radio(key='compare_condition').value == 'Valid hour (UTC)'
+        assert not app.exception
 

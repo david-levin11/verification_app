@@ -37,6 +37,7 @@ ELEMENTS = [
     "snow72hr",
     "rh",
     "minrh",
+    "temp2m",
     "maxt",
     "mint",
 ]
@@ -48,8 +49,8 @@ ELEMENTS = [
 # Based on archiver_config AVAILABLE_FIELDS, but normalized to lowercase names.
 
 AVAILABLE_ELEMENTS_BY_MODEL = {
-    "rrfs": ["wind", "gust", "rh", "precip6hr"],
-    "refs": ["wind", "gust", "rh", "precip6hr"],
+    "rrfs": ["wind", "gust", "rh", "precip6hr", "temp2m"],
+    "refs": ["wind", "gust", "rh", "precip6hr", "temp2m"],
     "nbm": [
         "wind",
         "gust",
@@ -95,6 +96,7 @@ AVAILABLE_ELEMENTS_BY_MODEL = {
         "precip6hr",
         "snow6hr",
         "rh",
+        "temp2m",
     ],
     "ndfd": [
         "wind",
@@ -121,7 +123,7 @@ AVAILABLE_ELEMENTS_BY_MODEL = {
 
 PROBABILISTIC_ELEMENTS_BY_MODEL = {
     "rrfs": [],
-    "refs": ["wind", "gust", "rh", "precip6hr"],
+    "refs": ["wind", "gust", "rh", "precip6hr", "temp2m"],
     "nbm": [
         "snow6hr",
         "snow24hr",
@@ -397,6 +399,22 @@ ELEMENT_CONFIG = {
         "category_sets": ["rh"],
     },
 
+    "temp2m": {
+        "label": "2-Meter Temperature",
+        "units": "°F",
+        "available_obs_sources": ["obs"],
+        "obs_time_column": "valid_time",
+        "model_value_candidates": ["temp_2m_f"],
+        "obs_value_candidates": ["temp_2m_f"],
+        "percentile_prefix": "temp2m_p",
+        "default_percentile": "50",
+        "default_threshold": 32,
+        "threshold_operator": "<",
+        "thresholds": [-40, -30, -20, -10, 0, 32, 50, 70, 80],
+        "supports_direction_filter": False,
+        "category_sets": ["temp2m"],
+    },
+
     "maxt": {
         "label": "Maximum Temperature",
         "units": "F",
@@ -583,6 +601,7 @@ CATEGORY_CONFIG = {
             6: ">12.0 in",
         },
     },
+    "temp2m": numeric_category([-40, -20, 0, 20, 32, 50, 70, 80], '°F', '2-meter temperature'),
     "maxt": numeric_category([-40,-20,0,10,20,32,50,70,80], '°F', 'Maximum temperature'),
     "mint": numeric_category([-50,-40,-30,-20,-10,0,10,20,32,50], '°F', 'Minimum temperature'),
     "rh": numeric_category([10,15,20,25,30,40,50,60,70,80,90], '%', 'Relative humidity'),

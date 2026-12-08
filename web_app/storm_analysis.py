@@ -9,7 +9,7 @@ from station_crosswalk import prefer_canonical_station
 from probability import forecast_probability_details, threshold_event
 
 INTERVALS = [('25', '75'), ('10', '90'), ('5', '95')]
-STORM_ELEMENTS = ['wind', 'gust', 'rh', 'minrh', 'maxt', 'mint', 'precip6hr', 'precip24hr']
+STORM_ELEMENTS = ['wind', 'gust', 'rh', 'minrh', 'temp2m', 'maxt', 'mint', 'precip6hr', 'precip24hr']
 
 
 def observed_percentile(values, levels, observed):
@@ -40,7 +40,7 @@ def observed_percentile(values, levels, observed):
 def build_storm_cases(model_frame, observations, model, obs_source, element,
                       init_time, percentile=None, tolerance='1h', threshold=25, operator='>='):
     if element not in STORM_ELEMENTS:
-        raise ValueError('Storm diagnostics support wind, gust, RH/MinRH, daily temperatures, and 6/24-hour precipitation.')
+        raise ValueError('Storm diagnostics support wind, gust, RH/MinRH, 2-meter and daily temperatures, and 6/24-hour precipitation.')
     daily = get_pairing_method(element) == 'date'
     prepared = prepare_forecasts(model_frame, model, element, percentile)
     if prepared.empty:

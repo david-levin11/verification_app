@@ -382,7 +382,7 @@ with detail:
     station=ui.selectbox('Station detail',station_options,
         index=station_options.index(first_station) if first_station in station_options else 0,
         key='storm_detail_station')
-    report_plume=saved['element'] in ['wind','gust'] and (
+    report_plume=saved['element'] in ['wind','gust','temp2m'] and (
         probabilistic or (comparing and is_probabilistic(saved.get('model_b'),saved['element'])))
     plume_options=dict(style='box' if daily else 'plume')
     if report_plume:
@@ -416,6 +416,10 @@ with detail:
             intervals=[('5','95'),('10','90'),('25','75')] if probabilistic else None)
     if fig is not None:
         if saved['element'] in ['rh','minrh']:fig.axes[0].set_ylim(0,100)
+        if saved['element'] == 'temp2m' and not probabilistic and not (comparing and not shared.empty):
+            fig.axes[0].axhline(saved['threshold'], linestyle=':', color='#666666',
+                               label=f"Event threshold: {saved['operator']} {saved['threshold']:g} °F")
+            fig.axes[0].legend(loc='best')
         render_chart(fig, f'storm station plot {station}')
     if report_plume:
         st.caption('The station plume answers the question: “How did the forecast distribution compare with all observed reports during the requested period?” Small red points show every available report at its actual UTC timestamp; larger red points identify observations used for verification. Darker shading spans p25–p75, lighter shading p5–p95, and the central line is p50. Reports between forecast projections provide visual context; matching, scores, and ensemble completeness rules are unchanged.')

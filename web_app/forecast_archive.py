@@ -5,7 +5,8 @@ import pandas as pd
 import pyarrow.parquet as pq
 from config import get_percentile_columns
 
-REFS_VARIABLES = {'wind':'wind_speed_kt', 'gust':'wind_gust_kt', 'rh':'rh', 'precip6hr':'precip_6h'}
+REFS_VARIABLES = {'wind':'wind_speed_kt', 'gust':'wind_gust_kt', 'rh':'rh', 'precip6hr':'precip_6h',
+                  'temp2m':'temp_2m_f'}
 ENSEMBLE_COLUMNS = ['_forecast_model','ensemble_init_time','ensemble_forecast_hour',
     'value_column','n_expected','n_available','complete','ensemble_eligible',
     'statistics_config','probability_operator','require_complete','quantile_method',

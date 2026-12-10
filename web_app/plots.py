@@ -84,6 +84,27 @@ def plot_storm_timeseries(
 
 
 
+def plot_fixed_lead_temperature(pairs, station, model, lead, percentile=None):
+    """Plot paired forecasts and reports at their respective UTC times."""
+    import matplotlib.dates as mdates
+
+    figure, ax = plt.subplots(figsize=(12, 4.5), layout='constrained')
+    forecast_label = model.upper() + (f' p{percentile}' if percentile is not None else '')
+    ax.scatter(pairs.valid_time, pairs.model_value, s=16, color='#2166ac',
+               marker='s', alpha=.8, label=forecast_label)
+    ax.scatter(pairs.obs_valid_time, pairs.obs_value, s=18, facecolors='none',
+               edgecolors='#a53b32', linewidths=.8, label='Matched observations')
+    locator = mdates.AutoDateLocator(tz='UTC', minticks=4, maxticks=10)
+    ax.xaxis.set_major_locator(locator)
+    ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator, tz='UTC'))
+    ax.set(title=f'{station} · {forecast_label} · +{lead:g} h',
+           xlabel='Forecast valid and observation report times (UTC)', ylabel='2-meter temperature (°F)')
+    ax.grid(alpha=.25)
+    ax.set_axisbelow(True)
+    ax.legend()
+    return figure
+
+
 def plot_confusion_matrix(
     merged_df,
     category_col_obs,

@@ -222,3 +222,64 @@ def test_models_run_all_four_pages(tmp_path,monkeypatch,element,model):
         assert app.radio(key='compare_condition').value == 'Valid hour (UTC)'
         assert not app.exception
 
+
+
+def test_temperature_time_series_keeps_one_station_and_lead_across_runs(tmp_path, monkeypatch):
+    import matplotlib.dates as mdates
+    import plots
+    from streamlit.testing.v1 import AppTest
+
+    init_times = pd.to_datetime(['2026-10-01 00:00', '2026-10-16 00:00'])
+    forecasts = pd.DataFrame([
+        (station, init, lead, init + pd.Timedelta(hours=lead), temperature + i)
+        for station, lead, temperature in [('A', 6, 10.), ('A', 12, 20.), ('B', 18, 30.)]
+        for i, init in enumerate(init_times)
+    ], columns=['station_id', 'init_time', 'forecast_hour', 'valid_time', 'temp_2m_f'])
+    obs = forecasts[['station_id', 'valid_time', 'temp_2m_f']].rename(columns={'station_id': 'stid'})
+    obs['valid_time'] -= pd.Timedelta(minutes=7)
+    obs['temp_2m_f'] -= 2
+    for source, frame in [('rrfs', forecasts), ('obs', obs)]:
+        folder = tmp_path / source / 'temp2m'
+        folder.mkdir(parents=True)
+        frame.to_parquet(folder / '2026_10_archive.parquet', index=False)
+
+    plot = plots.plot_fixed_lead_temperature
+    captured = {}
+
+    def capture(pairs, station, model, lead, percentile):
+        figure = plot(pairs, station, model, lead, percentile)
+        captured.update(pairs=pairs.copy(), offsets=[
+            collection.get_offsets().copy() for collection in figure.axes[0].collections
+        ])
+        return figure
+
+    monkeypatch.setattr(plots, 'plot_fixed_lead_temperature', capture)
+    page = Path(__file__).parents[1] / 'web_app/pages/2_Aggregate_Verification.py'
+    app = AppTest.from_file(str(page), default_timeout=20)
+    app.secrets['local'] = {'archive_root': str(tmp_path)}
+    app.run()
+    app.selectbox(key='aggregate_ui_model').set_value('rrfs').run()
+    app.selectbox(key='aggregate_ui_element').set_value('temp2m').run()
+    app.text_input(key='aggregate_station_ids_input').set_value('A,B')
+    next(button for button in app.button if button.label == 'Run Selected-Site Verification').click().run()
+    assert not app.exception and not app.error
+    assert app.selectbox(key='aggregate_temp2m_series_lead').options == ['+6 h', '+12 h']
+    app.selectbox(key='aggregate_temp2m_series_lead').set_value(12).run()
+    assert not app.exception
+    assert captured['pairs'].station_id.tolist() == ['A', 'A']
+    assert captured['pairs'].forecast_hour.tolist() == [12, 12]
+    assert captured['pairs'].init_time.tolist() == list(init_times)
+    forecast_times = init_times + pd.Timedelta(hours=12)
+    report_times = forecast_times - pd.Timedelta(minutes=7)
+    np.testing.assert_allclose(captured['offsets'][0],
+                               np.column_stack([mdates.date2num(forecast_times), [20, 21]]), rtol=0, atol=1e-9)
+    np.testing.assert_allclose(captured['offsets'][1],
+                               np.column_stack([mdates.date2num(report_times), [18, 19]]), rtol=0, atol=1e-9)
+    labels = {button.proto.label for button in app.get('download_button')}
+    assert {'Download 2-meter temperature time series (PNG)', 'Download Temperature time series pairs (CSV)'} <= labels
+
+    app.selectbox(key='aggregate_temp2m_series_station').set_value('B').run()
+    assert not app.exception
+    assert app.selectbox(key='aggregate_temp2m_series_lead').options == ['+18 h']
+    assert captured['pairs'].station_id.tolist() == ['B', 'B']
+    assert captured['pairs'].forecast_hour.tolist() == [18, 18]

@@ -16,7 +16,7 @@ from probability_outcomes import (probability_outcomes, highlight_outcomes,
 from probability import forecast_probabilities, threshold_event
 
 
-@pytest.mark.parametrize('element',['maxt','mint'])
+@pytest.mark.parametrize('element',['maxt','mint','temp2m'])
 @pytest.mark.parametrize('metric',['model_value','obs_value'])
 def test_temperature_marker_and_legend_bands_use_same_five_degree_grid(element,metric):
     values=[-20.,-19.9,-15.1,-15.,-10.,0.]

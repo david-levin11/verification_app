@@ -14,10 +14,24 @@
 Element menus flag supported fields that have no usable forecast files in the
 configured archive. Historical and experimental fields remain selectable.
 The daily Alaska launcher does not include NBM RH or the experimental NBM
-variants. It archives some fields, such as 2-meter temperature for HRRR, RRFS,
-and REFS, that the app does not yet verify. The date coverage below each
-selection helps identify gaps. An hour offered by the menu may still be
+variants. The date coverage below each selection helps identify gaps. An hour offered by the menu may still be
 missing for a particular date.
+
+## 2-meter temperature
+
+Select **2-Meter Temperature** for HRRR, RRFS, or REFS. The app pairs each
+forecast valid time with the nearest usable Synoptic air-temperature report for
+that station within the observation tolerance. Values and errors are in °F.
+The observations are read from `<archive_root>/obs/temp2m/` and the REFS
+quantiles and member probabilities from `<refs_root>/temp2m/`.
+
+In Storm Zoom, use the forecast and observed snapshot maps to see temperature
+patterns in 5°F bands. Use the signed error map to distinguish warm and cold
+errors and the station plot to check timing against the observations. REFS
+adds a percentile plume and probabilities, including the default event below 32°F.
+In Model Comparison, choose **Valid hour (UTC)** under **Conditions** to compare
+bias or MAE through the day on shared station and time pairs. The condition
+scores download includes the number of cases at each hour.
 
 ## Comparing two models within a storm
 

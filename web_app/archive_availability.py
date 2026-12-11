@@ -105,7 +105,8 @@ def forecast_element_choices(root, models, elements, refs_root=None):
     labels = {}
     for element, sources in by_element.items():
         missing = list(dict.fromkeys(source.model.upper() for source in sources if not source.spans))
-        labels[element] = f'{element} (no archive found for {", ".join(missing)})' if missing else element
+        label = get_element_config(element)['label'] if element == 'temp2m' else element
+        labels[element] = f'{label} (no archive found for {", ".join(missing)})' if missing else label
     return by_element, labels
 
 

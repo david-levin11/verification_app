@@ -33,7 +33,7 @@ def plot_station_distribution(cases, station, model, element, threshold, operato
         fig, ax = plt.subplots(figsize=(11, 6))
         window_ax = None
     positions = np.arange(len(data), dtype=float)
-    plume=observations is not None and element in ['wind','gust']
+    plume=observations is not None and element in ['wind','gust','temp2m']
     shaded=style=='plume'
     spacing=1.
     if plume or shaded:positions,spacing=plume_positions(data.target_time)

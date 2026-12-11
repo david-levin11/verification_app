@@ -281,9 +281,15 @@ with map_tab:
         display_table=display_table.merge(context.drop_duplicates('station_id'),on='station_id',how='left')
     downloads.add(display_table,hide_index=True,use_container_width=True, name='Station differences')
 with condition_tab:
-    condition=ui.radio('Break down by',['Observed category','Month'],horizontal=True,key='compare_condition')
+    conditions = ['Observed category', 'Month']
+    if element == 'temp2m':
+        conditions.insert(0, 'Valid hour (UTC)')
+    condition = ui.radio('Break down by', conditions, horizontal=True, key='compare_condition')
     work=pairs.copy()
-    if condition=='Month':
+    if condition == 'Valid hour (UTC)':
+        work['condition'] = work.target_time.dt.strftime('%HZ')
+        st.caption('Cases are grouped by forecast valid hour, using the same matched cases for both models.')
+    elif condition=='Month':
         work['condition']=work.target_time.dt.strftime('%Y-%m')
     else:
         sets=cfg.get('category_sets',[])

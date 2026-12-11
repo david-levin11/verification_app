@@ -1,6 +1,7 @@
 from chart_downloads import render_chart
 from data_downloads import DataDownloads
 downloads = DataDownloads('aggregate')
+import pandas as pd
 import streamlit as st
 from feedback_form import show_feedback
 
@@ -24,9 +25,42 @@ from archive_files import gust_observation_coverage
 from pairing import build_verification_pairs
 from metrics import compute_summary_metrics
 from plots import (
+    plot_fixed_lead_temperature,
     plot_threshold_reliability,
     plot_quantile_rank_histogram,
 )
+
+
+def show_temperature_time_series(pairs, model, percentile):
+    st.subheader("Single-site temperature time series")
+    required = ['station_id', 'valid_time', 'obs_valid_time', 'forecast_hour', 'model_value', 'obs_value']
+    if pairs.empty or not set(required).issubset(pairs):
+        st.info("No matched temperature cases with forecast leads and report times are available.")
+        return
+
+    columns = required + ['source_station_id', 'obs_station_id', 'init_time', 'obs_time_offset_minutes']
+    available = pairs.filter(items=columns)
+    available['forecast_hour'] = pd.to_numeric(available.forecast_hour, errors='coerce')
+    available = available.dropna(subset=required)
+    available = available.loc[available.forecast_hour.between(0, float('inf'), inclusive='left')]
+    if available.empty:
+        st.info("No matched temperature cases with forecast leads and report times are available.")
+        return
+
+    site_control, lead_control = ui.columns(2)
+    station = site_control.selectbox("Time series station", sorted(available.station_id.unique()),
+                                     key='temp2m_series_station')
+    site_pairs = available.loc[available.station_id.eq(station)]
+    lead = lead_control.selectbox("Forecast lead for time series", sorted(site_pairs.forecast_hour.unique()),
+                                   format_func=lambda hours: f'+{hours:g} h', key='temp2m_series_lead')
+    selected = site_pairs.loc[site_pairs.forecast_hour.eq(lead)].sort_values('valid_time')
+    st.caption(f"{len(selected):,} matched pairs across the selected dates. "
+               "Forecasts are plotted at valid time and observations at their actual report times.")
+    render_chart(plot_fixed_lead_temperature(selected, station, model, lead, percentile),
+                 '2-meter temperature time series')
+    downloads.add(selected.filter(items=['station_id', 'source_station_id', 'obs_station_id',
+                  'init_time', 'forecast_hour', 'valid_time', 'model_value', 'obs_valid_time',
+                  'obs_value', 'obs_time_offset_minutes']), name='Temperature time series pairs')
 
 
 st.title("Selected-Site Verification")
@@ -279,6 +313,9 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
         merged,
         use_container_width=True,
         hide_index=True, name='Paired cases')
+
+    if element == 'temp2m':
+        show_temperature_time_series(merged, model, percentile)
 
     # -----------------------------------------------------------------
     # Categorical verification

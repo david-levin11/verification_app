@@ -3,6 +3,21 @@ import pandas as pd
 from probability import threshold_event, probability_scores
 
 
+def contingency_skill(hits, misses, false_alarms, correct_negatives):
+    observed_events = hits + misses
+    forecast_events = hits + false_alarms
+    count = observed_events + false_alarms + correct_negatives
+    random_hits = observed_events * forecast_events / count if count else 0
+    union = observed_events + false_alarms
+    return {
+        'pod': hits / observed_events if observed_events else np.nan,
+        'far': false_alarms / forecast_events if forecast_events else np.nan,
+        'csi': hits / union if union else np.nan,
+        'ets': (hits - random_hits) / (union - random_hits) if union > random_hits else np.nan,
+        'frequency_bias': forecast_events / observed_events if observed_events else np.nan,
+    }
+
+
 def compute_station_metrics(
     merged,
     station_meta,
@@ -60,10 +75,6 @@ def compute_station_metrics(
         false_alarms = ((sdf["fcst_event"]) & (~sdf["obs_event"])).sum()
         correct_negatives = ((~sdf["fcst_event"]) & (~sdf["obs_event"])).sum()
 
-        pod = hits / (hits + misses) if (hits + misses) > 0 else np.nan
-        far = false_alarms / (hits + false_alarms) if (hits + false_alarms) > 0 else np.nan
-        csi = hits / (hits + misses + false_alarms) if (hits + misses + false_alarms) > 0 else np.nan
-
         event_freq_obs = (hits + misses) / len(sdf) if len(sdf) > 0 else np.nan
         event_freq_fcst = (hits + false_alarms) / len(sdf) if len(sdf) > 0 else np.nan
 
@@ -74,9 +85,7 @@ def compute_station_metrics(
                 "misses": misses,
                 "false_alarms": false_alarms,
                 "correct_negatives": correct_negatives,
-                "pod": pod,
-                "far": far,
-                "csi": csi,
+                **contingency_skill(hits, misses, false_alarms, correct_negatives),
                 "event_freq_obs": event_freq_obs,
                 "event_freq_fcst": event_freq_fcst,
             }
@@ -169,9 +178,7 @@ def compute_summary_metrics(
         "misses": misses,
         "false_alarms": false_alarms,
         "correct_negatives": correct_negatives,
-        "pod": hits / (hits + misses) if (hits + misses) > 0 else np.nan,
-        "far": false_alarms / (hits + false_alarms) if (hits + false_alarms) > 0 else np.nan,
-        "csi": hits / (hits + misses + false_alarms) if (hits + misses + false_alarms) > 0 else np.nan,
+        **contingency_skill(hits, misses, false_alarms, correct_negatives),
     }
 
     if probabilistic:

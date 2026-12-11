@@ -101,6 +101,28 @@ Fixed ranges are display defaults, not acceptable-error thresholds. Current
 limits and units appear inside the scale controls. Shared defaults live in
 [web_app/color_scales.py](web_app/color_scales.py).
 
+## Verification Scorecard and Storm Zoom trends
+
+The Verification Scorecard summarizes one element over the selected forecast
+lead range. Each row shows a model and its pair count. Colors compare models
+within each metric. Bias is best near zero and frequency bias near one.
+The shared sample uses common stations, forecast targets, and matched reports.
+Each model contributes all its selected leads for those targets, so the lead
+coverage and pair counts can differ. The CSV includes the actual lead bounds
+and number of distinct targets for each model.
+
+For a probabilistic archive, the point scorecard uses the chosen percentile
+(p50 by default). A separate probability scorecard uses Brier score, reliability
+error, and probability bias for the selected event. It compares the common
+probability sample among models with usable event probabilities when shared
+cases are selected.
+
+In Storm Zoom, choose **By valid time** to score every archived forecast valid
+at a single UTC time or in a UTC window. The chart runs from the longest to the
+shortest archived lead and shows the pair count at each point. The station view
+shows how the point forecast and, where available, the event probability
+changed for one station and valid time.
+
 ## Choosing comparison reference offsets
 
 Model Comparison's **Choosing a Model B offset** guide shows typical model/element

@@ -210,7 +210,7 @@ selected_metric = ui.selectbox(
     metric_options,
     index=metric_options.index(current_metric),
     key="map_selected_metric",
-    format_func=lambda metric: METRIC_COLOR_CONFIG.get(metric,{}).get("label",metric) if metric in PROBABILITY_MAP_METRICS else metric,
+    format_func=lambda metric: METRIC_COLOR_CONFIG.get(metric,{}).get("label",metric) if metric in (*PROBABILITY_MAP_METRICS, 'ets', 'frequency_bias') else metric,
 )
 
 # ---------------------------------------------------------------------

@@ -301,7 +301,7 @@ with condition_tab:
         else:
             work['condition']=np.where(work.obs_value>=saved['threshold'],'At/above threshold','Below threshold')
     table=grouped_scores(work.dropna(subset=['condition']),'condition',element,saved['threshold'],saved['operator'],prob_a,prob_b)
-    if condition=='Observed category' and metric in ['pod','far','csi','frequency_bias']:
+    if condition=='Observed category' and metric in ['pod','far','csi','ets','frequency_bias']:
         st.info(f"Categories group cases by the observed value; the event remains {cfg['label']} "
                 f"{saved['operator']} {saved['threshold']:g} {cfg['units']}. These scores measure "
                 "that event within each category, rather than whether the forecast chose the same category. "

@@ -4,6 +4,7 @@ downloads = DataDownloads('storm')
 """Single-run spatial snapshots, uncertainty diagnostics, and station plumes."""
 from archive_paths import configured_paths
 from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
+from datetime import time
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -23,6 +24,7 @@ from temperature_storm import plot_temperature_periods, temperature_snapshot_lab
 from accumulation_storm import plot_accumulation_periods
 from station_distribution import plot_station_distribution
 from storm_initialization import initialization_controls
+from storm_trends import render_valid_time_storm
 from comparison_loader import load_comparison_data
 from forecast_archive import refs_root_control, probability_description
 from probability_outcomes import probability_outcomes, highlight_outcomes, HIGHLIGHTS, POSITIVE_EVENT, ZERO_EVENT, UNKNOWN
@@ -51,7 +53,9 @@ section.main { overflow-y: auto !important; }
 }
 </style>''', unsafe_allow_html=True)
 st.title('Storm Specific Zoom')
-st.caption('Explore one model run across stations and forecast projections. All displayed times are UTC.')
+st.caption('All displayed times are UTC.')
+mode = ui.radio('Storm view', ['By initialization time', 'By valid time'], horizontal=True, key='view')
+by_valid_time = mode == 'By valid time'
 archive_root = configured_paths()['archive_root']
 model = ui.sidebar.selectbox('Model', MODELS)
 available_elements = [e for e in get_available_elements(model) if e in STORM_ELEMENTS]
@@ -63,9 +67,9 @@ daily = element in ['maxt','mint']
 if daily:cfg['units']='°F'
 obs = ui.sidebar.selectbox('Verification Source', get_available_obs_sources(element))
 probabilistic = is_probabilistic(model, element)
-compare_enabled = ui.sidebar.checkbox('Compare another model',key='storm_compare_enabled')
+compare_enabled = not by_valid_time and ui.sidebar.checkbox('Compare another model',key='storm_compare_enabled')
 percentile = (ui.sidebar.selectbox('Verification Percentile', PERCENTILES,
-              index=PERCENTILES.index('50' if compare_enabled else cfg['default_percentile']), key=f'storm_percentile_{element}')
+              index=PERCENTILES.index('50' if compare_enabled or by_valid_time else cfg['default_percentile']), key=f'storm_percentile_{element}')
               if probabilistic else None)
 model_b=None;percentile_b=None;offset_hours=0.;reference_hours=1.
 if compare_enabled:
@@ -116,11 +120,29 @@ default_start,default_end=latest_dates(sources)
 default_init=sources[0].last_init or pd.Timestamp(default_start)
 seed_dates('storm',['storm_Plot Start Date','storm_Plot End Date','storm_init_date'],
            [default_start,default_end,pd.Timestamp(default_init).date()],(model,model_b,obs,element,archive_root,refs_root))
-init_text = initialization_controls(ui,model,element,default_init).strftime('%Y-%m-%d %H:%M:%S')
-left,right = ui.columns(2)
-start = left.date_input('Plot Start Date',default_start)
-end = right.date_input('Plot End Date',default_end)
-can_run=preflight(sources,start,end)
+init_text = None
+left, right = ui.columns(2)
+if by_valid_time:
+    window = ui.radio('Verification period', ['Single valid time', 'Valid-time window'],
+                      horizontal=True, key='valid_period')
+    first_date = left.date_input('Valid date (UTC)', default_end, key='valid_start')
+    last_date = (right.date_input('End valid date (UTC)', first_date, key='valid_end')
+                 if window == 'Valid-time window' else first_date)
+    if daily:
+        start, end = first_date, last_date
+    else:
+        first_hour = left.time_input('Valid time (UTC)', time(12), step=60, key='valid_start_time')
+        last_hour = (right.time_input('End valid time (UTC)', time(23, 59), step=60, key='valid_end_time')
+                     if window == 'Valid-time window' else first_hour)
+        start, end = pd.Timestamp.combine(first_date, first_hour), pd.Timestamp.combine(last_date, last_hour)
+    can_run = preflight(sources, first_date, last_date)
+    if start > end and first_date == last_date:
+        st.error('End valid time must be at or after the start time.')
+else:
+    init_text = initialization_controls(ui, model, element, default_init).strftime('%Y-%m-%d %H:%M:%S')
+    start = left.date_input('Plot Start Date', default_start)
+    end = right.date_input('Plot End Date', default_end)
+    can_run = preflight(sources, start, end)
 scope = ui.radio('Stations to load',['Filtered metadata stations','Verification Overview selections'],
                  key='storm_station_scope',horizontal=True)
 filtered = metadata.copy()
@@ -150,6 +172,9 @@ context=dict(model=model,element=element,obs=obs,percentile=percentile,threshold
     model_b=model_b,percentile_b=percentile_b,offset_hours=offset_hours,reference_hours=reference_hours)
 
 show_feedback("Storm Specific Zoom", context)
+if by_valid_time:
+    render_valid_time_storm(context, metadata, can_run, ui, downloads)
+    downloads.stop()
 
 if st.button('Generate Storm Timeseries',type='primary',disabled=not can_run):
     try:

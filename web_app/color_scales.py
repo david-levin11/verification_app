@@ -22,7 +22,7 @@ def scale_units(element, metric, difference=False):
     if metric in {'n', 'n_prob', 'zero_probability_events'}: return 'cases'
     if metric == 'probability_bias_pp': return 'percentage points'
     if metric in {'mean_probability_pct','prob_observed_frequency_pct','zero_probability_event_rate_pct'}: return '%'
-    if metric in PROPORTIONS or metric == 'frequency_bias': return 'unitless'
+    if metric in PROPORTIONS or metric in {'frequency_bias', 'ets'}: return 'unitless'
     if metric == 'observed_percentile': return 'percentile'
     if metric == 'angular_error': return 'degrees'
     if element in {'rh', 'minrh'} and (signed_scale(metric, difference) or
@@ -40,6 +40,7 @@ def fit_bounds(values, metric, difference=False):
         if bound == 0: bound = float(values.abs().max())
         bound = bound or 1.
         return -bound, bound
+    if metric == 'ets': return min(0., float(values.min())), max(.01, float(values.max()))
     if metric in {'model_value', 'obs_value', 'max_obs', 'max_fcst'}:
         low, high = float(values.quantile(.05)), float(values.quantile(.95))
         if low == high:
@@ -57,6 +58,7 @@ def standard_bounds(element, metric, difference=False, values=()):
     if metric == 'zero_probability_events': return fit_bounds(values,metric,difference)
     if metric in PROPORTIONS:
         return (-.25, .25) if difference else (0., 1.)
+    if metric == 'ets': return (-.25, .25) if difference else (-1/3, 1.)
     if metric == 'frequency_bias': return (-1., 1.) if difference else (0., 2.)
     if metric == 'observed_percentile': return 0., 100.
     if metric == 'angular_error': return 0., 180.

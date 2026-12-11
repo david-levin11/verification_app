@@ -55,6 +55,9 @@ METRIC_COLOR_CONFIG = {
         "high_label": "1",
     },
 
+    "ets": {"scale": "sequential", "label": "Equitable threat score"},
+    "frequency_bias": {"scale": "sequential", "label": "Frequency bias (1 = unbiased)"},
+
     # Event frequencies
     "event_freq_obs": {
         "scale": "fixed_0_1",

@@ -374,6 +374,26 @@ Google Drive for desktop can expose a local filesystem path on Windows. Keep
 Drive running and allow files to synchronize; offline availability can reduce
 on-demand download delays.
 
+## Verify individual REFS members
+
+Choose a model labeled **REFS · member · lag** in Verification Overview,
+Selected-Site Verification, Storm Zoom, or Model Comparison. In Verification
+Scorecard, turn on **Include individual REFS members** and select the members to
+score. Member forecasts use deterministic verification.
+
+Member verification reads the station-level source Parquets from the model
+archive root. RRFS control and HRRR use their own folders. RRFS perturbations
+use `rrfsens` with `member_id` values `m001` through `m005`. The app applies the
+default Alaska REFS cycle and lead recipe and uses the selected member wherever
+its source data are available. Availability of the other ensemble members does
+not affect the individual score.
+
+Member leads and reference offsets use the REFS cycle. A six-hour-lagged
+member at REFS f024 comes from the prior source cycle at native f030. Use
+zero offset to compare members from the same REFS cycle. Shared scorecard
+samples also match the REFS cycles across selected members. Paired-case
+downloads include the member ID, native initialization time and native lead.
+
 ## Matching and interpreting comparisons
 
 Verification Overview, Selected-Site Verification, Storm Specific Zoom, and Model Comparison

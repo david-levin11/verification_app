@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import matplotlib.patches as patches
 from probability import probability_cases, reliability_table
+from refs_members import model_label
 from config import get_percentile_columns, get_element_config, is_probabilistic
 from pairing import get_model_value_column, get_obs_value_column
 from station_crosswalk import deduplicate_station_alias_rows
@@ -65,17 +66,17 @@ def plot_storm_timeseries(
                     pd.to_numeric(data[columns[hi]], errors='coerce').where(valid_distribution), color=color, alpha=alpha,
                     label=f'{lo}th–{hi}th percentiles')
         ax.plot(data.valid_time, data[model_col], color='#000066', linewidth=2,
-                linestyle='--', label=f'{model.upper()} p{percentile}')
+                linestyle='--', label=f'{model_label(model)} p{percentile}')
     else:
         ax.plot(data.valid_time, data[model_col], color='#000066', linewidth=2,
-                label=f'{model.upper()} Forecast')
+                label=f'{model_label(model)} Forecast')
     if observations[obs_col].notna().any():
         # Leave NaNs in the line to show gaps; explicit zero reports remain valid.
         ax.plot(observations.valid_time, observations[obs_col], color='#CC0000', linewidth=2.5,
                 marker='o', markersize=4, label='Observed')
     ax.set_ylabel(f"{cfg['label']} ({cfg['units']})")
     ax.set_xlabel('Valid Time (UTC)')
-    ax.set_title(f"{model.upper()} {cfg['label']} Forecast Init: {target_init_time} at {target_station.upper()}\nValid: {plot_start} to {plot_end}")
+    ax.set_title(f"{model_label(model)} {cfg['label']} Forecast Init: {target_init_time} at {target_station.upper()}\nValid: {plot_start} to {plot_end}")
     ax.legend(loc='upper left'); ax.grid(True, linestyle=':', alpha=.7)
     fig.autofmt_xdate(); fig.tight_layout()
     if savepath:
@@ -89,7 +90,7 @@ def plot_fixed_lead_temperature(pairs, station, model, lead, percentile=None):
     import matplotlib.dates as mdates
 
     figure, ax = plt.subplots(figsize=(12, 4.5), layout='constrained')
-    forecast_label = model.upper() + (f' p{percentile}' if percentile is not None else '')
+    forecast_label = model_label(model) + (f' p{percentile}' if percentile is not None else '')
     ax.scatter(pairs.valid_time, pairs.model_value, s=16, color='#2166ac',
                marker='s', alpha=.8, label=forecast_label)
     ax.scatter(pairs.obs_valid_time, pairs.obs_value, s=18, facecolors='none',
@@ -199,8 +200,8 @@ def plot_confusion_matrix(
             conf_matrix_pct.columns = [category_labels.get(i, str(i)) for i in conf_matrix_pct.columns]
     
     # Labels and layout
-    plt.title(f"{criteria} {model.upper()} {varname} Forecast Accuracy at {station_id.upper()} From {start_date} to {end_date}")
-    plt.xlabel(f"{model.upper()} {forecast_projection} Forecasts")
+    plt.title(f"{criteria} {model_label(model)} {varname} Forecast Accuracy at {station_id.upper()} From {start_date} to {end_date}")
+    plt.xlabel(f"{model_label(model)} {forecast_projection} Forecasts")
     plt.ylabel(f"{obs.upper()}")
     plt.xticks(rotation=45)
     plt.yticks(rotation=0)
@@ -323,7 +324,7 @@ def plot_forecast_bias_bar_chart(
 
     plt.ylabel("Percentage of Forecasts")
     plt.xlabel("Observed Category")
-    plt.title(f"{model.upper()} {varname} Forecast Deviation Relative to Observed Category at {station_id.upper()}\nFrom {start_date} to {end_date}")
+    plt.title(f"{model_label(model)} {varname} Forecast Deviation Relative to Observed Category at {station_id.upper()}\nFrom {start_date} to {end_date}")
     plt.legend(title="Forecast Bias", loc="upper left", bbox_to_anchor=(1.0, 1.0))
     plt.xticks(rotation=45, ha='right')
     plt.tight_layout()
@@ -425,7 +426,7 @@ def plot_threshold_reliability(
     ax1.set_xlabel("Forecast probability")
     ax1.set_ylabel("Observed relative frequency")
     ax1.set_title(
-        f"{model.upper()} Reliability: {element} {threshold_operator} {threshold}\n"
+        f"{model_label(model)} Reliability: {element} {threshold_operator} {threshold}\n"
         f"{station_id} from {start_date} to {end_date}"
     )
     ax1.grid(True, linestyle=":", alpha=0.7)
@@ -558,7 +559,7 @@ def plot_quantile_rank_histogram(
     ax.set_ylabel("Percentage of observations")
     ax.set_xlabel("Forecast percentile interval")
     ax.set_title(
-        f"{model.upper()} Quantile Rank Histogram: {element}\n"
+        f"{model_label(model)} Quantile Rank Histogram: {element}\n"
         f"{station_id} from {start_date} to {end_date}"
     )
     ax.set_xticks(x)

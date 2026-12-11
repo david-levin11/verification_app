@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from matplotlib.patches import Patch
 from comparison import prepare_forecasts, comparison_cases
+from refs_members import model_label
 from config import get_element_config, get_percentile_columns, is_probabilistic
 from station_observations import plume_positions,add_report_overlay,format_plume_axis
 from quantile_plume import draw_quantile_plume
@@ -65,7 +66,7 @@ def storm_comparison_summary(shared, targets, balanced=False):
 
 
 def forecast_label(model, element, percentile):
-    return model.upper() + (f' p{percentile or "50"}' if is_probabilistic(model,element) else '')
+    return model_label(model) + (f' p{percentile or "50"}' if is_probabilistic(model,element) else '')
 
 
 def plot_comparison_evolution(summary, label_a, label_b, units):

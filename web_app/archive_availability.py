@@ -11,6 +11,7 @@ from config import (get_element_config, get_percentile_columns, is_probabilistic
 from forecast_archive import refs_archive_root
 from forecast_targets import NBM_MODELS
 from page_controls import set_page_value
+from refs_members import REFS_MEMBERS, model_label
 
 
 @dataclass
@@ -25,7 +26,7 @@ class Coverage:
 
     @property
     def label(self):
-        return ('Observations' if self.model=='obs' else self.model.upper())+' '+get_element_config(self.element)['label']
+        return ('Observations' if self.model=='obs' else model_label(self.model))+' '+get_element_config(self.element)['label']
 
 
 def naive(value):
@@ -51,12 +52,14 @@ def footer(path, size, modified_ns):
 def coverage(root, model, element, refs_root=None):
     result=Coverage(model,element)
     obs=model in ['obs','urma'];cfg=get_element_config(element)
+    member = REFS_MEMBERS.get(model)
+    source_model = member.source if member else model
     sources=['wind'] if model=='refs' and element=='gust' else [element,'wind'] if element=='gust' else [element]
     by_month={}
     for source in sources:
-        folder=refs_archive_root(root,refs_root)/source if model=='refs' else Path(root)/model/source
+        folder=refs_archive_root(root,refs_root)/source if model=='refs' else Path(root)/source_model/source
         for path in sorted(folder.glob('*.parquet')):
-            match=re.fullmatch(r'(\d{4}_\d{2})(?:_'+re.escape(model)+'_'+re.escape(source)+r')?_archive\.parquet',path.name)
+            match=re.fullmatch(r'(\d{4}_\d{2})(?:_'+re.escape(source_model)+'_'+re.escape(source)+r')?_archive\.parquet',path.name)
             if not match:continue
             month=match[1]
             if month in by_month:continue
@@ -66,6 +69,11 @@ def coverage(root, model, element, refs_root=None):
                 expected=(cfg['obs_value_candidates'] if obs else
                           list(get_percentile_columns(element).values()) if is_probabilistic(model,element) else cfg['model_value_candidates'])
                 if model=='refs':expected=expected+['p5','p50','p95']
+                if member and member.source == 'rrfsens' and 'member_id' not in names:
+                    result.issues.append(f'{path.name} is missing RRFS member IDs.')
+                    continue
+                if member and element == 'precip6hr':
+                    expected = [*expected, 'precip_accum']
                 if not any(col in names for col in expected):
                     fields=[c for c in ['maxt','mint','minrh','rh','wind_speed_kt','precip6hr','precip24hr'] if c in names]
                     result.issues.append(f'{path.name} does not contain {cfg["label"].lower()} values'+
@@ -87,8 +95,11 @@ def coverage(root, model, element, refs_root=None):
                 init=stats.get('ensemble_init_time' if model=='refs' else 'init_time')
                 if init:
                     # The latest source month supplies a sensible first run for Storm Zoom.
-                    result.first_init=init[0]
-                    result.last_init=init[1]
+                    lag = pd.Timedelta(hours=member.lag_hours if member else 0)
+                    result.first_init=init[0] + lag
+                    result.last_init=init[1] + lag
+                    if member:
+                        result.last_init = result.last_init.floor('6h')
             except Exception:
                 result.issues.append(f'{path.name} could not be checked. Ask the archive administrator to check this file.')
                 # Unreadable files cannot establish usable date coverage.
@@ -104,7 +115,7 @@ def forecast_element_choices(root, models, elements, refs_root=None):
     }
     labels = {}
     for element, sources in by_element.items():
-        missing = list(dict.fromkeys(source.model.upper() for source in sources if not source.spans))
+        missing = list(dict.fromkeys(model_label(source.model) for source in sources if not source.spans))
         label = get_element_config(element)['label'] if element == 'temp2m' else element
         labels[element] = f'{label} (no archive found for {", ".join(missing)})' if missing else label
     return by_element, labels
@@ -180,6 +191,8 @@ def preflight(sources,start,end,container=None):
         if source.spans:
             ui.caption(f'{source.label}: '+f'{min(a for a,b in source.spans):%b %d, %Y}–{max(b for a,b in source.spans):%b %d, %Y} UTC.')
         if source.issues:ui.warning(source.label+': '+' '.join(source.issues[:3]))
+        if source.model in REFS_MEMBERS:
+            ui.caption('Date coverage is for the source files. The selected member and lag are checked when data load.')
         if source.unknown:ui.caption('Some exact dates are unavailable in the archive metadata; the month is shown as an estimate.')
     if allowed:
         common=[(pd.Timestamp(start),pd.Timestamp(end))]

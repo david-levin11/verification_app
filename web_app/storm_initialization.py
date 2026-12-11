@@ -1,6 +1,7 @@
 """Storm run controls reflecting the archiver's source-model cycle settings."""
 import pandas as pd
 import streamlit as st
+from refs_members import REFS_MEMBERS
 
 # The daily launcher sets the first cycle, and HERBIE_CYCLES sets its stride.
 # NBM deterministic intervals use the QMD source schedule.
@@ -13,7 +14,7 @@ def initialization_hours(model,element):
     if source in ['nbm','nbm_exp']:return [1,7,13,19]
     if source=='nbmqmd':return [0,12]
     # Experimental QMD is run separately and can start on either 12-hour sequence.
-    if source in ['nbmqmd_exp','hrrr','rrfs','refs']:return [0,6,12,18]
+    if source in REFS_MEMBERS or source in ['nbmqmd_exp','hrrr','rrfs','refs']:return [0,6,12,18]
     if source=='urma':return list(range(0,24,3))
     # NDFD references can occur at any hour; do not invent a four-cycle schedule.
     return list(range(24))

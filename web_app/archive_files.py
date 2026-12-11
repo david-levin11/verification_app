@@ -6,6 +6,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 from config import get_element_config, get_percentile_columns, is_probabilistic
 from forecast_archive import refs_archive_root
+from refs_members import REFS_MEMBERS
 
 
 @lru_cache(maxsize=2048)
@@ -31,6 +32,9 @@ def forecast_archive_lookback(root,model,element,start,end,refs_root=None):
     If any footer lacks lead statistics, include every eligible older archive
     month instead of guessing a horizon and silently losing long forecasts.
     """
+    member = REFS_MEMBERS.get(model)
+    if member:
+        return member.max_source_lead - member.lag_hours
     maximum=0.;earliest=None;unknown=False
     for source in (['wind'] if model=='refs' and element=='gust' else [element,'wind'] if element=='gust' else [element]):
         folder=refs_archive_root(root,refs_root)/source if model=='refs' else Path(root)/model/source
@@ -56,6 +60,11 @@ def resolve_archive_paths(root, model, element, start, end, observation=False,re
     Validate gust schemas before falling back to wind files. Missing gusts in a
     valid archive stay missing; do not fill them from a second source.
     """
+    member = REFS_MEMBERS.get(model)
+    if member and not observation:
+        lag = pd.Timedelta(hours=member.lag_hours)
+        return resolve_archive_paths(root, member.source, element, pd.Timestamp(start) - lag,
+                                     pd.Timestamp(end) - lag, refs_root=refs_root)
     files, missing, warnings, fallback = [], [], [], []
     cfg = get_element_config(element)
     if model=='refs' and not observation:

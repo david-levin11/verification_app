@@ -33,6 +33,7 @@ from color_scales import scale_controls, scale_units, clipping_caption
 
 
 from precipitation_skill import PRECIPITATION_ELEMENTS
+from refs_members import REFS_MEMBERS, REFS_MEMBER_COLUMNS, model_label
 from verification_charts import render_precipitation_skill, render_time_scores
 
 
@@ -300,7 +301,8 @@ if st.button("Build Station Metric Map", type="primary", disabled=not controls["
             st.session_state['map_probability_cases'] = (build_probability_overview(
                 merged,element,threshold,threshold_operator) if model_is_probabilistic else None)
             # Only retain chart inputs, not another copy of the full forecast archive.
-            chart_columns=[c for c in ['station_id','model_value','obs_value','init_time','valid_time','forecast_hour'] if c in merged]
+            chart_columns=[c for c in ['station_id','model_value','obs_value','init_time','valid_time','forecast_hour',
+                                        *REFS_MEMBER_COLUMNS] if c in merged]
             st.session_state['map_chart_cases']=merged[chart_columns].copy()
             st.session_state["station_metrics"] = station_metrics
             st.session_state["station_metrics_context"] = {
@@ -401,7 +403,9 @@ if "station_metrics" in st.session_state:
             st.info('Rebuild the map to generate the all-sites category charts for this run.')
         else:
             display_model = result_context['model']
-            label = display_model.upper()
+            label = model_label(display_model)
+            if display_model in REFS_MEMBERS:
+                downloads.add(chart_cases, name='REFS member paired cases')
             if is_probabilistic(display_model, display_element):
                 label += f" p{result_context['percentile']}"
             labels = {'model_value': label}

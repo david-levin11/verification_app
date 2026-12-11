@@ -12,6 +12,7 @@ from forecast_targets import forecast_target_time
 from metrics import compute_summary_metrics
 from pairing import build_verification_pairs
 from probability import probability_cases, summarize_probability_cases
+from refs_members import REFS_MEMBERS, model_label
 from station_crosswalk import apply_station_crosswalk, resolve_station_crosswalk
 
 
@@ -95,10 +96,10 @@ def load_scorecard_cases(models, obs, element, start, end, stations, lead_range,
     return cases, messages
 
 
-def common_sample(frames):
+def common_sample(frames, case_key=CASE_KEY):
     if len(frames) < 2:
         return frames
-    keys = {model: pd.MultiIndex.from_frame(frame[CASE_KEY]) for model, frame in frames.items()}
+    keys = {model: pd.MultiIndex.from_frame(frame[case_key]) for model, frame in frames.items()}
     indices = iter(keys.values())
     shared = next(indices).unique()
     for index in indices:
@@ -108,20 +109,26 @@ def common_sample(frames):
 
 def build_scorecards(frames, element, threshold, operator, percentile, shared):
     point_frames = {model: frame.loc[frame.model_value.notna()] for model, frame in frames.items()}
-    point_sample = common_sample(
-        {model: frame for model, frame in point_frames.items() if not frame.empty}
-    ) if shared else point_frames
+    point_sample = point_frames
+    if shared:
+        comparable = {model: frame for model, frame in point_frames.items() if not frame.empty}
+        members = {model: frame for model, frame in comparable.items() if model in REFS_MEMBERS}
+        comparable.update(common_sample(members, [*CASE_KEY, 'init_time']))
+        point_sample = common_sample(comparable)
     point_rows, probability_frames = [], {}
     for model, frame in frames.items():
         sample = point_sample.get(model, point_frames[model])
         is_distribution = is_probabilistic(model, element)
         scores = compute_summary_metrics(sample, threshold, threshold_operator=operator)
         point_rows.append({
-            'model': model, 'forecast': f'{model.upper()} p{percentile}' if is_distribution else model.upper(),
+            'model': model, 'forecast': f'{model_label(model)} p{percentile}' if is_distribution else model_label(model),
             'n': len(sample), 'targets': len(sample[CASE_KEY].drop_duplicates()),
             'minimum_lead': sample.forecast_hour.min(), 'maximum_lead': sample.forecast_hour.max(),
             **dict.fromkeys(SCORECARD_METRICS, np.nan), **scores,
         })
+        if 'source_forecast_hour' in sample:
+            point_rows[-1].update(source_minimum_lead=sample.source_forecast_hour.min(),
+                                  source_maximum_lead=sample.source_forecast_hour.max())
         if is_distribution:
             # Use the probability-capable models' own common sample, independent of the point scorecard.
             probs = probability_cases(frame, element, threshold, operator)

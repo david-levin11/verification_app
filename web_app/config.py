@@ -5,6 +5,8 @@ This config is intentionally frontend/verification focused. It borrows from the
 archiver config, but does not include download/API/S3-specific settings.
 """
 
+from refs_members import REFS_MEMBERS
+
 # =============================================================================
 # Models and elements
 # =============================================================================
@@ -19,6 +21,7 @@ MODELS = [
     "urma",
     "rrfs",
     "refs",
+    *REFS_MEMBERS,
 ]
 
 OBS_SOURCES = [
@@ -173,7 +176,7 @@ def get_available_elements(model: str) -> list[str]:
     """
     Return elements available for a selected model.
     """
-    return AVAILABLE_ELEMENTS_BY_MODEL.get(model, [])
+    return AVAILABLE_ELEMENTS_BY_MODEL.get("refs" if model in REFS_MEMBERS else model, [])
 
 
 # =============================================================================

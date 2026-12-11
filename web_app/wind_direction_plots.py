@@ -62,7 +62,8 @@ def sector_heatmap(matrix, as_percent):
 
 def sector_error_rose(sector_errors):
     offsets = np.array([0, 1, 2, 3, 4, -3, -2, -1])
-    positions = offsets * np.pi / 4
+    # Negative tick positions expand the polar axis beyond one revolution.
+    positions = (offsets % 8) * np.pi / 4
     shares = sector_errors.reindex(offsets).to_numpy() / sector_errors.sum()
     fig, ax = plt.subplots(figsize=(4.6, 3.7), layout='constrained', subplot_kw={'projection': 'polar'})
     ax.set_theta_zero_location('N')
@@ -71,6 +72,7 @@ def sector_error_rose(sector_errors):
               else '#a24725' if offset == 4 else '#cd772e' for offset in offsets]
     ax.bar(positions, shares, width=np.pi * .19, color=colors)
     ax.set_xticks(positions, ['Same', '+1', '+2', '+3', 'Opposite', '−3', '−2', '−1'])
+    ax.set_xlim(0, 2 * np.pi)
     ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.set_rlabel_position(72)
     ax.set_axisbelow(True)

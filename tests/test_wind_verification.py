@@ -237,6 +237,27 @@ def test_compass_agreement_and_observed_event_filters():
         filter_wind_events(cases.drop(columns='observed_direction'), sectors=('N',))
 
 
+def test_sector_error_rose_renders_a_full_circle_with_opposite_pairs():
+    import matplotlib.pyplot as plt
+    from wind_direction_plots import sector_error_rose
+
+    counts = pd.Series({-3: 202, -2: 291, -1: 1876, 0: 4618, 1: 2528, 2: 380, 3: 56, 4: 71})
+    fig = sector_error_rose(counts)
+    try:
+        ax = fig.axes[0]
+        fig.canvas.draw()
+        np.testing.assert_allclose(ax.get_xlim(), [0, 2 * np.pi])
+        np.testing.assert_allclose(ax.get_xticks(), np.arange(8) * np.pi / 4)
+        assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+            'Same', '+1', '+2', '+3', 'Opposite', '−3', '−2', '−1'
+        ]
+        opposite = ax.patches[4]
+        assert opposite.get_x() + opposite.get_width() / 2 == pytest.approx(np.pi)
+        assert opposite.get_height() == pytest.approx(71 / 10022)
+    finally:
+        plt.close(fig)
+
+
 def test_overview_and_selected_site_filter_and_score_paired_wind(tmp_path):
     from streamlit.testing.v1 import AppTest
 

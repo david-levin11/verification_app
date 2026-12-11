@@ -36,6 +36,7 @@ def fetch_data(
     forecast_lead_range=None,
     refs_root=None,
     include_station_aliases=False,
+    include_lower_lead=False,
 ):
     """
     Connects to DuckDB, queries local parquet archives, and returns the raw
@@ -168,7 +169,7 @@ def fetch_data(
 
     else:
         if forecast_lead_range is not None:
-            lower_operator='>=' if low==0 else '>'
+            lower_operator='>=' if low==0 or include_lower_lead else '>'
             modelquery=f"""
             SELECT * FROM read_parquet(?, union_by_name=true)
             WHERE station_id IN ({station_placeholders})
@@ -199,6 +200,11 @@ def fetch_data(
         register_forecast_archive(con,modelfiles,model,element)
         modelquery=modelquery.replace('read_parquet(?, union_by_name=true)','forecast_archive')
         model_params=model_params[1:]
+        if forecast_lead_range is not None and include_lower_lead:
+            columns = con.table('forecast_archive').columns
+            if 'forecast_hour' not in columns and {'init_time', 'valid_time'}.issubset(columns):
+                lead = '(epoch(valid_time - init_time) / 3600.0)'
+                modelquery = modelquery.replace('forecast_hour', lead)
         modeldf = con.execute(modelquery, model_params).df()
         warnings.extend(archive_diagnostics(modeldf,model))
 

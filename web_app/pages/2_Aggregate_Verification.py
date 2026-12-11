@@ -283,10 +283,13 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
     c3.metric("MAE", f"{summary.get('mae', float('nan')):.2f}")
     c4.metric("RMSE", f"{summary.get('rmse', float('nan')):.2f}")
 
-    c5, c6, c7 = st.columns(3)
+    c5, c6, c7, c8, c9 = st.columns(5)
     c5.metric("POD", f"{summary.get('pod', float('nan')):.2f}")
     c6.metric("FAR", f"{summary.get('far', float('nan')):.2f}")
     c7.metric("CSI", f"{summary.get('csi', float('nan')):.2f}")
+    c8.metric("ETS", f"{summary.get('ets', float('nan')):.2f}")
+    c9.metric("Frequency bias", f"{summary.get('frequency_bias', float('nan')):.2f}")
+
 
     st.caption(f"Event: {element} {result_context.get('threshold_operator', '>=')} "
                f"{result_context.get('threshold', threshold)} {element_cfg['units']}")

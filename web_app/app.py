@@ -25,6 +25,8 @@ def home():
           individual stations.
         - **Model Comparison** scores two models on common forecast and
           observation cases.
+        - **Verification Scorecard** compares available models across a selected
+          forecast lead range.
         """
     )
     st.caption("Each analysis page shows archive date coverage before you run. "
@@ -37,4 +39,5 @@ st.navigation([
     st.Page("pages/2_Aggregate_Verification.py", title="Selected-Site Verification", url_path="Aggregate_Verification"),
     st.Page("pages/3_Storm_Zoom.py"),
     st.Page("pages/4_Model_Comparison.py"),
+    st.Page("pages/5_Verification_Scorecard.py"),
 ]).run()

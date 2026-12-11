@@ -2,7 +2,7 @@
 import streamlit as st
 
 _WIDGETS = {'text_input', 'selectbox', 'radio', 'checkbox', 'number_input',
-            'date_input', 'multiselect', 'slider'}
+            'date_input', 'time_input', 'multiselect', 'slider'}
 
 
 def remember_widget(page, key):

@@ -4,6 +4,7 @@ downloads = DataDownloads('storm')
 """Single-run spatial snapshots, uncertainty diagnostics, and station plumes."""
 from archive_paths import configured_paths
 from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
+from datetime import time
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -15,7 +16,7 @@ from data_loader import fetch_data
 from plots import plot_storm_timeseries
 from page_controls import PageControls
 from station_metadata import normalize_station_metadata, network_elevation_controls, station_context_table
-from station_selection import selected_station_ids
+from station_selection import parse_station_ids, selected_station_ids
 from station_crosswalk import (apply_station_crosswalk, canonical_station_ids,
                                canonical_station_metadata, resolve_station_crosswalk)
 from storm_analysis import build_storm_cases, available_intervals, interval_summary, evolution_summary, STORM_ELEMENTS
@@ -23,6 +24,7 @@ from temperature_storm import plot_temperature_periods, temperature_snapshot_lab
 from accumulation_storm import plot_accumulation_periods
 from station_distribution import plot_station_distribution
 from storm_initialization import initialization_controls
+from storm_trends import render_valid_time_storm
 from comparison_loader import load_comparison_data
 from forecast_archive import refs_root_control, probability_description
 from probability_outcomes import probability_outcomes, highlight_outcomes, HIGHLIGHTS, POSITIVE_EVENT, ZERO_EVENT, UNKNOWN
@@ -51,7 +53,9 @@ section.main { overflow-y: auto !important; }
 }
 </style>''', unsafe_allow_html=True)
 st.title('Storm Specific Zoom')
-st.caption('Explore one model run across stations and forecast projections. All displayed times are UTC.')
+st.caption('All displayed times are UTC.')
+mode = ui.radio('Storm view', ['By initialization time', 'By valid time'], horizontal=True, key='view')
+by_valid_time = mode == 'By valid time'
 archive_root = configured_paths()['archive_root']
 model = ui.sidebar.selectbox('Model', MODELS)
 available_elements = [e for e in get_available_elements(model) if e in STORM_ELEMENTS]
@@ -63,9 +67,9 @@ daily = element in ['maxt','mint']
 if daily:cfg['units']='°F'
 obs = ui.sidebar.selectbox('Verification Source', get_available_obs_sources(element))
 probabilistic = is_probabilistic(model, element)
-compare_enabled = ui.sidebar.checkbox('Compare another model',key='storm_compare_enabled')
+compare_enabled = not by_valid_time and ui.sidebar.checkbox('Compare another model',key='storm_compare_enabled')
 percentile = (ui.sidebar.selectbox('Verification Percentile', PERCENTILES,
-              index=PERCENTILES.index('50' if compare_enabled else cfg['default_percentile']), key=f'storm_percentile_{element}')
+              index=PERCENTILES.index('50' if compare_enabled or by_valid_time else cfg['default_percentile']), key=f'storm_percentile_{element}')
               if probabilistic else None)
 model_b=None;percentile_b=None;offset_hours=0.;reference_hours=1.
 if compare_enabled:
@@ -106,7 +110,7 @@ try:
     metadata = read_metadata(metadata_path)
 except Exception as exc:
     downloads.add_json({'details':str(exc)},name='Station metadata error')
-    st.warning('Station metadata could not be opened. Ask the administrator to check the metadata file, or use stations selected from Verification Overview.')
+    st.warning('Station metadata could not be opened. Choose stations from Verification Overview or enter station IDs directly.')
     metadata = pd.DataFrame()
 
 sources = [*forecast_coverage[element], coverage(archive_root, obs, element, refs_root)]
@@ -116,17 +120,36 @@ default_start,default_end=latest_dates(sources)
 default_init=sources[0].last_init or pd.Timestamp(default_start)
 seed_dates('storm',['storm_Plot Start Date','storm_Plot End Date','storm_init_date'],
            [default_start,default_end,pd.Timestamp(default_init).date()],(model,model_b,obs,element,archive_root,refs_root))
-init_text = initialization_controls(ui,model,element,default_init).strftime('%Y-%m-%d %H:%M:%S')
-left,right = ui.columns(2)
-start = left.date_input('Plot Start Date',default_start)
-end = right.date_input('Plot End Date',default_end)
-can_run=preflight(sources,start,end)
-scope = ui.radio('Stations to load',['Filtered metadata stations','Verification Overview selections'],
-                 key='storm_station_scope',horizontal=True)
+init_text = None
+left, right = ui.columns(2)
+if by_valid_time:
+    window = ui.radio('Verification period', ['Single valid time', 'Valid-time window'],
+                      horizontal=True, key='valid_period')
+    first_date = left.date_input('Valid date (UTC)', default_end, key='valid_start')
+    last_date = (right.date_input('End valid date (UTC)', first_date, key='valid_end')
+                 if window == 'Valid-time window' else first_date)
+    if daily:
+        start, end = first_date, last_date
+    else:
+        first_hour = left.time_input('Valid time (UTC)', time(12), step=60, key='valid_start_time')
+        last_hour = (right.time_input('End valid time (UTC)', time(23, 59), step=60, key='valid_end_time')
+                     if window == 'Valid-time window' else first_hour)
+        start, end = pd.Timestamp.combine(first_date, first_hour), pd.Timestamp.combine(last_date, last_hour)
+    can_run = preflight(sources, first_date, last_date)
+    if start > end and first_date == last_date:
+        st.error('End valid time must be at or after the start time.')
+else:
+    init_text = initialization_controls(ui, model, element, default_init).strftime('%Y-%m-%d %H:%M:%S')
+    start = left.date_input('Plot Start Date', default_start)
+    end = right.date_input('Plot End Date', default_end)
+    can_run = preflight(sources, start, end)
+scope = ui.radio('Stations to load', ['Filtered metadata stations', 'Verification Overview selections',
+                                      'Choose specific sites'],
+                 key='storm_station_scope', horizontal=True)
 filtered = metadata.copy()
 if scope=='Filtered metadata stations':
     if metadata.empty:
-        st.warning('Provide station metadata to load filtered stations, or choose stations selected in Verification Overview.')
+        st.warning('Use Verification Overview selections or choose specific sites by station ID.')
     else:
         with st.expander('Station filters',expanded=True):
             cols=ui.columns(2)
@@ -140,6 +163,20 @@ if scope=='Filtered metadata stations':
 if scope=='Verification Overview selections':
     stations=selected_station_ids()
     if not stations:st.info('Select stations on the Verification Overview map; they will appear here automatically.')
+elif scope == 'Choose specific sites':
+    chosen = []
+    if 'station_id' in metadata:
+        site_ids = sorted(metadata.station_id.dropna().unique())
+        name_column = next((column for column in ('name', 'station_name') if column in metadata), None)
+        names = (metadata.drop_duplicates('station_id').set_index('station_id')[name_column]
+                 .fillna('').to_dict() if name_column else {})
+        chosen = ui.multiselect('Sites', site_ids, key='specific_sites',
+                                format_func=lambda site: f'{site} · {names[site]}' if names.get(site) else site)
+    entered = ui.text_input('Station IDs (comma-separated)', key='specific_station_ids',
+                            placeholder='PAJN, PAGS')
+    stations = list(dict.fromkeys([*chosen, *parse_station_ids(entered)]))
+    if not stations:
+        st.info('Choose at least one site or enter a station ID.')
 else:
     stations=filtered.station_id.dropna().unique().tolist() if 'station_id' in filtered else []
 candidate_crosswalk = resolve_station_crosswalk(stations, metadata)
@@ -150,8 +187,11 @@ context=dict(model=model,element=element,obs=obs,percentile=percentile,threshold
     model_b=model_b,percentile_b=percentile_b,offset_hours=offset_hours,reference_hours=reference_hours)
 
 show_feedback("Storm Specific Zoom", context)
+if by_valid_time:
+    render_valid_time_storm(context, metadata, can_run, ui, downloads)
+    downloads.stop()
 
-if st.button('Generate Storm Timeseries',type='primary',disabled=not can_run):
+if st.button('Generate Storm Timeseries',type='primary',disabled=not (can_run and stations)):
     try:
         if start>end:raise ValueError('Plot start date must not be after end date.')
         if not stations:raise ValueError('Choose at least one station.')

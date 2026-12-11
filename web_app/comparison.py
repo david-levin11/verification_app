@@ -9,12 +9,12 @@ from forecast_targets import forecast_target_time
 from minrh import prepare_minrh
 from station_crosswalk import apply_station_crosswalk, prefer_canonical_station
 
-POINT_METRICS = ['bias', 'mae', 'rmse', 'pod', 'far', 'csi', 'frequency_bias']
+POINT_METRICS = ['bias', 'mae', 'rmse', 'pod', 'far', 'csi', 'ets', 'frequency_bias']
 PROB_METRICS = ['brier_score', 'reliability_error']
 LOWER_BETTER = {'mae', 'rmse', 'brier_score', 'reliability_error'}
-HIGHER_BETTER = {'pod', 'csi'}
+HIGHER_BETTER = {'pod', 'csi', 'ets'}
 METRIC_LABELS = {'bias':'Bias', 'mae':'MAE', 'rmse':'RMSE', 'pod':'POD',
-    'far':'FAR', 'csi':'CSI', 'frequency_bias':'Frequency bias',
+    'far':'FAR', 'csi':'CSI', 'ets':'ETS', 'frequency_bias':'Frequency bias',
     'brier_score':'Brier score', 'reliability_error':'Reliability error'}
 
 
@@ -204,11 +204,7 @@ def metric_preference(metric, a, b):
 
 
 def summary_for(view, threshold, operator):
-    summary = compute_summary_metrics(view, threshold, threshold_operator=operator)
-    events = summary.get('hits',0)+summary.get('misses',0)
-    summary['frequency_bias'] = ((summary.get('hits',0)+summary.get('false_alarms',0))/events
-                                 if events else np.nan)
-    return summary
+    return compute_summary_metrics(view, threshold, threshold_operator=operator)
 
 
 def comparison_scores(cases, element, threshold, operator='>=', probability_a=False, probability_b=False):

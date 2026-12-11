@@ -203,6 +203,8 @@ def build_verification_pairs(
     element: str,
     percentile: str | None = None,
     obs_time_tolerance: str = "1h",
+    *,
+    pairing_value_column: str | None = None,
 ) -> pd.DataFrame:
     """
     Build standardized verification pairs.
@@ -232,6 +234,9 @@ def build_verification_pairs(
         Selected percentile for probabilistic model/element combinations.
     obs_time_tolerance : str
         Tolerance for nearest-time matching when obs source is point observations.
+    pairing_value_column : str | None
+        An optional representative forecast column for matching distribution cases.
+        Callers can restore the requested point percentile after pairing.
 
     Notes
     -----
@@ -256,7 +261,7 @@ def build_verification_pairs(
     modeldf = _prepare_dataframe(modeldf)
     obdf = _prepare_dataframe(obdf)
 
-    model_col = get_model_value_column(
+    model_col = pairing_value_column or get_model_value_column(
         modeldf=modeldf,
         model=model,
         element=element,

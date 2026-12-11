@@ -123,6 +123,10 @@ shortest archived lead and shows the pair count at each point. The station view
 shows how the point forecast and, where available, the event probability
 changed for one station and valid time.
 
+In either Storm Zoom mode, use **Stations to load → Choose specific sites**
+to select stations by name or enter station IDs. **Verification Overview
+selections** uses the station set selected on the map.
+
 ## Choosing comparison reference offsets
 
 Model Comparison's **Choosing a Model B offset** guide shows typical model/element

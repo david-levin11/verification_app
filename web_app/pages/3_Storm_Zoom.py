@@ -16,7 +16,7 @@ from data_loader import fetch_data
 from plots import plot_storm_timeseries
 from page_controls import PageControls
 from station_metadata import normalize_station_metadata, network_elevation_controls, station_context_table
-from station_selection import selected_station_ids
+from station_selection import parse_station_ids, selected_station_ids
 from station_crosswalk import (apply_station_crosswalk, canonical_station_ids,
                                canonical_station_metadata, resolve_station_crosswalk)
 from storm_analysis import build_storm_cases, available_intervals, interval_summary, evolution_summary, STORM_ELEMENTS
@@ -110,7 +110,7 @@ try:
     metadata = read_metadata(metadata_path)
 except Exception as exc:
     downloads.add_json({'details':str(exc)},name='Station metadata error')
-    st.warning('Station metadata could not be opened. Ask the administrator to check the metadata file, or use stations selected from Verification Overview.')
+    st.warning('Station metadata could not be opened. Choose stations from Verification Overview or enter station IDs directly.')
     metadata = pd.DataFrame()
 
 sources = [*forecast_coverage[element], coverage(archive_root, obs, element, refs_root)]
@@ -143,12 +143,13 @@ else:
     start = left.date_input('Plot Start Date', default_start)
     end = right.date_input('Plot End Date', default_end)
     can_run = preflight(sources, start, end)
-scope = ui.radio('Stations to load',['Filtered metadata stations','Verification Overview selections'],
-                 key='storm_station_scope',horizontal=True)
+scope = ui.radio('Stations to load', ['Filtered metadata stations', 'Verification Overview selections',
+                                      'Choose specific sites'],
+                 key='storm_station_scope', horizontal=True)
 filtered = metadata.copy()
 if scope=='Filtered metadata stations':
     if metadata.empty:
-        st.warning('Provide station metadata to load filtered stations, or choose stations selected in Verification Overview.')
+        st.warning('Use Verification Overview selections or choose specific sites by station ID.')
     else:
         with st.expander('Station filters',expanded=True):
             cols=ui.columns(2)
@@ -162,6 +163,20 @@ if scope=='Filtered metadata stations':
 if scope=='Verification Overview selections':
     stations=selected_station_ids()
     if not stations:st.info('Select stations on the Verification Overview map; they will appear here automatically.')
+elif scope == 'Choose specific sites':
+    chosen = []
+    if 'station_id' in metadata:
+        site_ids = sorted(metadata.station_id.dropna().unique())
+        name_column = next((column for column in ('name', 'station_name') if column in metadata), None)
+        names = (metadata.drop_duplicates('station_id').set_index('station_id')[name_column]
+                 .fillna('').to_dict() if name_column else {})
+        chosen = ui.multiselect('Sites', site_ids, key='specific_sites',
+                                format_func=lambda site: f'{site} · {names[site]}' if names.get(site) else site)
+    entered = ui.text_input('Station IDs (comma-separated)', key='specific_station_ids',
+                            placeholder='PAJN, PAGS')
+    stations = list(dict.fromkeys([*chosen, *parse_station_ids(entered)]))
+    if not stations:
+        st.info('Choose at least one site or enter a station ID.')
 else:
     stations=filtered.station_id.dropna().unique().tolist() if 'station_id' in filtered else []
 candidate_crosswalk = resolve_station_crosswalk(stations, metadata)
@@ -176,7 +191,7 @@ if by_valid_time:
     render_valid_time_storm(context, metadata, can_run, ui, downloads)
     downloads.stop()
 
-if st.button('Generate Storm Timeseries',type='primary',disabled=not can_run):
+if st.button('Generate Storm Timeseries',type='primary',disabled=not (can_run and stations)):
     try:
         if start>end:raise ValueError('Plot start date must not be after end date.')
         if not stations:raise ValueError('Choose at least one station.')

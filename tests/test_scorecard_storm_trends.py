@@ -97,12 +97,25 @@ def test_scorecard_and_storm_valid_time_run_from_archives(tmp_path):
     assert all(cases.forecast_hour.tolist() == [12, 12] for cases in models.values())
 
     app.switch_page('pages/3_Storm_Zoom.py').run()
-    app.radio(key='storm_view').set_value('By valid time').run()
     app.selectbox(key='storm_Model').set_value('rrfs').run()
+    app.radio(key='storm_station_scope').set_value('Choose specific sites').run()
+    assert next(b for b in app.button if b.label == 'Generate Storm Timeseries').disabled
+    app.multiselect(key='storm_specific_sites').set_value(['PAJN']).run()
+    app.date_input(key='storm_init_date').set_value(target.date())
+    app.selectbox(key='storm_init_hour').set_value(0)
+    next(b for b in app.button if b.label == 'Generate Storm Timeseries').click().run()
+    assert not app.exception and not app.error
+    assert set(app.session_state.storm_result['cases'].station_id) == {'PAJN'}
+
+    app.radio(key='storm_view').set_value('By valid time').run()
+    app.multiselect(key='storm_specific_sites').set_value([])
+    app.text_input(key='storm_specific_station_ids').set_value('pags, PAGS').run()
     assert app.time_input(key='storm_valid_start_time').value == time(12)
     next(button for button in app.button if button.label == 'Generate forecast lead trends').click().run()
     assert not app.exception and not app.error
-    _, cases, _ = app.session_state.storm_lead_result
+    request, cases, _ = app.session_state.storm_lead_result
+    assert request['stations'] == ['PAGS']
+    assert set(cases.station_id) == {'PAGS'}
     assert sorted(cases.forecast_hour.unique()) == [6, 12, 72]
     assert cases.target_time.nunique() == 1
     labels = {button.label for button in app.get('download_button')}

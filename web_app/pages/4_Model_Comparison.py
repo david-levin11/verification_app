@@ -5,7 +5,6 @@ downloads = DataDownloads('compare')
 from archive_paths import configured_paths
 """Compare two forecasts on common targets and a single shared observation."""
 from datetime import datetime, timezone
-from pathlib import Path
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -28,7 +27,9 @@ from comparison_plots import (plot_group_scores, plot_probability_comparison,
 from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from page_controls import PageControls
 from station_selection import station_ids_input, parse_station_ids, sync_map_selection
-from station_metadata import normalize_station_metadata, network_elevation_controls, station_context_table
+from station_metadata import read_station_metadata, network_elevation_controls, station_context_table
+from precipitation_skill import PRECIPITATION_ELEMENTS
+from verification_charts import render_precipitation_skill, render_time_scores
 from station_crosswalk import (canonical_station_ids, canonical_station_metadata,
                                resolve_station_crosswalk)
 
@@ -85,17 +86,7 @@ ref_tolerance=ui.number_input('Reference-time tolerance (hours)',0.0,6.0,1.0,ste
 st.caption(f'For each A forecast, select B at A reference {offset:+g} hours, within ±{ref_tolerance:g} hours. Valid targets must match. Actual offsets and both leads appear in the paired data.')
 render_reference_guide(ui,model_a,model_b,element,offset,ref_tolerance)
 
-@st.cache_data
-def read_metadata(path):
-    p=Path(path)
-    if not p.is_file():
-        return pd.DataFrame()
-    data=pd.read_parquet(p) if p.suffix=='.parquet' else pd.read_csv(p)
-    if 'station_id' not in data and 'stid' in data:
-        data=data.rename(columns={'stid':'station_id'})
-    if 'station_id' in data:
-        data['station_id']=data.station_id.astype(str).str.strip()
-    return normalize_station_metadata(data)
+read_metadata = st.cache_data(read_station_metadata)
 
 metadata_path=configured_paths()['metadata_path']
 try:
@@ -252,8 +243,15 @@ if ui.checkbox('Estimate confidence for the MAE difference',key='compare_bootstr
 plot_metrics=metrics.metric.tolist()
 metric=ui.selectbox('Metric for charts and station differences',plot_metrics,index=plot_metrics.index('mae'),
                     format_func=lambda m:METRIC_LABELS[m],key=f'compare_display_metric_{element}_{prob_a}_{prob_b}')
-lead_tab,map_tab,condition_tab,prob_tab=st.tabs(['Lead times','Station differences','Conditions','Probabilities'])
+tab_names = ['Lead & valid hour', 'Station differences', 'Conditions', 'Probabilities']
+if element in PRECIPITATION_ELEMENTS:
+    tab_names.append('Precipitation skill')
+lead_tab, map_tab, condition_tab, prob_tab, *extra_tabs = st.tabs(tab_names)
 with lead_tab:
+    render_time_scores(pairs, element, saved['threshold'], saved['operator'],
+                       {'a': label_a, 'b': label_b}, ui, downloads, metric=metric,
+                       probability_a=prob_a, probability_b=prob_b)
+    st.subheader('Scores by forecast day')
     table=grouped_scores(pairs,'lead_day',element,saved['threshold'],saved['operator'],prob_a,prob_b)
     fig=plot_group_scores(table,'lead_day',metric,label_a,label_b,'Model A forecast day')
     render_chart(fig, 'model comparison lead scores')
@@ -325,6 +323,11 @@ with prob_tab:
         render_chart(fig, 'model comparison reliability plot')
         st.caption('Both probabilistic models use the intersection of valid probability cases. '+probability_description('refs' in [model_a,model_b])+' Reliability error uses 10% probability bins.')
     else:st.info('Neither selected model/element provides archived probability distributions.')
+if extra_tabs:
+    with extra_tabs[0]:
+        render_precipitation_skill(pairs, element, saved['operator'],
+                                   {'a_model_value': label_a, 'b_model_value': label_b},
+                                   result['metadata'], ui, downloads)
 with st.container():
     downloads.add_json(diag)
     columns=['station_id','a_source_station_id','b_source_station_id','obs_station_id','target_time','a_valid_time','b_valid_time','a_init_time','b_init_time','a_forecast_hour','b_forecast_hour',

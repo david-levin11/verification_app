@@ -1,7 +1,16 @@
 """Shared station metadata controls and sortable station context."""
 import math
+from pathlib import Path
 import numpy as np
 import pandas as pd
+
+
+def read_station_metadata(path):
+    path = Path(path)
+    if not path.is_file():
+        return pd.DataFrame()
+    data = pd.read_parquet(path) if path.suffix.lower() == '.parquet' else pd.read_csv(path)
+    return normalize_station_metadata(data)
 
 
 def normalize_station_metadata(frame):

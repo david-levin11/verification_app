@@ -4,12 +4,11 @@ from archive_paths import configured_paths
 import streamlit as st
 from feedback_form import show_feedback
 import pandas as pd
-from pathlib import Path
 
 from sidebar_controls import shared_sidebar_controls
 from page_controls import PageControls
 from station_selection import selected_station_ids, set_map_station_ids, show_selected_stations
-from station_metadata import normalize_station_metadata, network_elevation_controls, station_context_table
+from station_metadata import read_station_metadata, network_elevation_controls, station_context_table
 
 ui = PageControls("map")
 
@@ -33,22 +32,11 @@ from category_charts import render_category_charts
 from color_scales import scale_controls, scale_units, clipping_caption
 
 
-@st.cache_data
-def load_station_metadata(metadata_path):
-    metadata_path = Path(metadata_path)
+from precipitation_skill import PRECIPITATION_ELEMENTS
+from verification_charts import render_precipitation_skill, render_time_scores
 
-    if not metadata_path.exists():
-        return pd.DataFrame()
 
-    if metadata_path.suffix.lower() == ".parquet":
-        df = pd.read_parquet(metadata_path)
-    else:
-        df = pd.read_csv(metadata_path)
-
-    if "station_id" in df.columns:
-        df["station_id"] = df["station_id"].astype(str).str.strip()
-
-    return normalize_station_metadata(df)
+load_station_metadata = st.cache_data(read_station_metadata)
 
 
 st.title("Verification Overview")
@@ -312,7 +300,7 @@ if st.button("Build Station Metric Map", type="primary", disabled=not controls["
             st.session_state['map_probability_cases'] = (build_probability_overview(
                 merged,element,threshold,threshold_operator) if model_is_probabilistic else None)
             # Only retain chart inputs, not another copy of the full forecast archive.
-            chart_columns=[c for c in ['station_id','model_value','obs_value','valid_time','forecast_hour'] if c in merged]
+            chart_columns=[c for c in ['station_id','model_value','obs_value','init_time','valid_time','forecast_hour'] if c in merged]
             st.session_state['map_chart_cases']=merged[chart_columns].copy()
             st.session_state["station_metrics"] = station_metrics
             st.session_state["station_metrics_context"] = {
@@ -412,6 +400,21 @@ if "station_metrics" in st.session_state:
         if chart_cases is None or not result_context:
             st.info('Rebuild the map to generate the all-sites category charts for this run.')
         else:
+            display_model = result_context['model']
+            label = display_model.upper()
+            if is_probabilistic(display_model, display_element):
+                label += f" p{result_context['percentile']}"
+            labels = {'model_value': label}
+            event_threshold = result_context.get('threshold', threshold)
+            event_operator = result_context.get('threshold_operator', threshold_operator)
+            render_time_scores(chart_cases, display_element, event_threshold, event_operator,
+                               labels, ui, downloads)
+            if display_element in PRECIPITATION_ELEMENTS:
+                chart_metadata = canonical_station_metadata(
+                    station_meta, st.session_state.get('map_station_crosswalk', {})
+                )
+                render_precipitation_skill(chart_cases, display_element,
+                                           event_operator, labels, chart_metadata, ui, downloads)
             render_category_charts(chart_cases,result_context,ui,downloads,'All sites in map run')
         if result_context and is_probabilistic(result_context['model'],display_element):
             probability_data=st.session_state.get('map_probability_cases')

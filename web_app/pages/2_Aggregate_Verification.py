@@ -15,8 +15,12 @@ from config import get_element_config, is_probabilistic
 from category_charts import render_category_charts
 
 from data_loader import fetch_data
+from archive_paths import configured_paths
 from station_crosswalk import (apply_station_crosswalk, canonical_station_ids,
-                               resolve_station_crosswalk)
+                               canonical_station_metadata, resolve_station_crosswalk)
+from station_metadata import read_station_metadata
+from precipitation_skill import PRECIPITATION_ELEMENTS
+from verification_charts import render_precipitation_skill, render_time_scores
 from forecast_archive import probability_description
 from probability import forecast_probability_details
 from wind_verification import compass_agreement
@@ -160,7 +164,16 @@ if st.button("Run Selected-Site Verification", type="primary", disabled=not cont
                 downloads.issue("No observation data returned.", fatal=True)
                 downloads.stop()
 
-            crosswalk = resolve_station_crosswalk(station_list, modeldf, obdf)
+            if element in PRECIPITATION_ELEMENTS:
+                try:
+                    metadata = read_station_metadata(configured_paths()['metadata_path'])
+                except (OSError, ValueError) as exc:
+                    downloads.add_json({'details': str(exc)}, name='Station metadata error')
+                    metadata = pd.DataFrame()
+                crosswalk = resolve_station_crosswalk(station_list, modeldf, obdf, metadata)
+                st.session_state['aggregate_skill_metadata'] = canonical_station_metadata(metadata, crosswalk)
+            else:
+                crosswalk = resolve_station_crosswalk(station_list, modeldf, obdf)
             modeldf = apply_station_crosswalk(modeldf, crosswalk, 'source_station_id')
             obdf = apply_station_crosswalk(obdf, crosswalk, 'obs_station_id')
             merged = build_verification_pairs(
@@ -316,6 +329,16 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
 
     if element == 'temp2m':
         show_temperature_time_series(merged, model, percentile)
+
+    label = f'{model.upper()} p{percentile}' if model_is_probabilistic else model.upper()
+    labels = {'model_value': label}
+    event_threshold = result_context.get('threshold', threshold)
+    event_operator = result_context.get('threshold_operator', threshold_operator)
+    render_time_scores(merged, element, event_threshold, event_operator, labels, ui, downloads)
+    if element in PRECIPITATION_ELEMENTS:
+        render_precipitation_skill(merged, element, event_operator, labels,
+                                   st.session_state.get('aggregate_skill_metadata', pd.DataFrame()),
+                                   ui, downloads)
 
     # -----------------------------------------------------------------
     # Categorical verification

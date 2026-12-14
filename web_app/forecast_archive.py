@@ -4,6 +4,7 @@ from archive_paths import configured_paths
 import pandas as pd
 import pyarrow.parquet as pq
 from config import get_percentile_columns
+from refs_members import REFS_MEMBERS
 
 REFS_VARIABLES = {'wind':'wind_speed_kt', 'gust':'wind_gust_kt', 'rh':'rh', 'precip6hr':'precip_6h',
                   'temp2m':'temp_2m_f'}
@@ -24,10 +25,22 @@ def refs_root_control(ui, root, enabled):
 
 def register_forecast_archive(connection, files, model, element):
     """Normalize before applying date/lead filters, preserving cumulative endpoints."""
-    interval_model=model in ['rrfs','hrrr'] and element=='precip6hr'
+    member = REFS_MEMBERS.get(model)
+    source_model = member.source if member else model
+    interval_model = element == 'precip6hr' and source_model in {'rrfs', 'rrfsens', 'hrrr'}
+    if source_model == 'rrfsens' and not member:
+        raise ValueError('Choose one REFS perturbation before reading the RRFS ensemble archive.')
     connection.from_parquet(files, union_by_name=True,filename=interval_model).create_view('raw_forecast_archive', replace=True)
     columns=connection.table('raw_forecast_archive').columns
-    source='SELECT * FROM raw_forecast_archive'
+    archive = 'raw_forecast_archive'
+    if member and member.source == 'rrfsens':
+        if 'member_id' not in columns:
+            raise ValueError('RRFS perturbation archive lacks member_id')
+        # Member IDs come from the fixed REFS recipe. Filter before deriving accumulations.
+        archive = 'selected_forecast_archive'
+        connection.sql(f"SELECT * FROM raw_forecast_archive WHERE member_id = '{member.member_id}'"
+                       ).create_view(archive, replace=True)
+    source = f'SELECT * FROM {archive}'
     if model=='refs':
         required=['ensemble_init_time','ensemble_forecast_hour','value_column','n_expected','n_available','complete']
         missing=[c for c in required if c not in columns]
@@ -68,7 +81,7 @@ def register_forecast_archive(connection, files, model, element):
         value='CASE '+ ' '.join(choices)+' ELSE NULL END'
         if cumulative:
             # Keep the last occurrence before joining exact 6 h endpoints.
-            source=f"""WITH numbered AS (SELECT *, row_number() OVER () AS _archive_order FROM raw_forecast_archive),
+            source=f"""WITH numbered AS (SELECT *, row_number() OVER () AS _archive_order FROM {archive}),
                 totals AS (SELECT * EXCLUDE (_archive_order) FROM numbered QUALIFY
                     row_number() OVER (PARTITION BY station_id,init_time,valid_time ORDER BY _archive_order DESC)=1)
                 SELECT current.*, {value} AS verification_precip_6h
@@ -76,7 +89,27 @@ def register_forecast_archive(connection, files, model, element):
                 ON current.station_id=previous.station_id AND current.init_time=previous.init_time
                 AND previous.valid_time=current.valid_time-INTERVAL '6 hours' """
         else:
-            source=f'SELECT current.*, {value} AS verification_precip_6h FROM raw_forecast_archive current'
+            source=f'SELECT current.*, {value} AS verification_precip_6h FROM {archive} current'
+    if member:
+        if not {'init_time', 'valid_time'}.issubset(columns):
+            raise ValueError('REFS member archive lacks source init_time or valid_time')
+        lead = 'forecast_hour' if 'forecast_hour' in columns else 'epoch(valid_time - init_time) / 3600.0'
+        lag = member.lag_hours
+        cycle = f"(init_time + INTERVAL '{lag} hours')"
+        minimum = lag + (6 if element == 'precip6hr' else 0)
+        excludes = ['init_time'] + (['forecast_hour'] if 'forecast_hour' in columns else [])
+        source = f"""WITH member_source AS ({source})
+            SELECT * EXCLUDE ({', '.join(excludes)}),
+                   init_time AS source_init_time, ({lead}) AS source_forecast_hour,
+                   {cycle} AS init_time, ({lead}) - {lag} AS forecast_hour,
+                   '{member.key}' AS refs_member_id, {lag} AS member_lag_hours
+            FROM member_source
+            WHERE ({lead}) BETWEEN {minimum} AND {member.max_source_lead}
+              AND ({lead}) - {lag} <= 60 AND (({lead}) - {lag}) % 3 = 0
+              AND ({lead}) = epoch(valid_time - init_time) / 3600.0
+              AND date_trunc('hour', {cycle}) = {cycle}
+              AND extract(hour FROM {cycle}) % 6 = 0
+        """
     connection.sql(source).create_view('forecast_archive',replace=True)
 
 

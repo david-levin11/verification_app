@@ -13,6 +13,7 @@ from data_loader import fetch_data
 from forecast_archive import probability_description
 from metrics import compute_summary_metrics
 from probability import probability_scores, probability_cases
+from refs_members import REFS_MEMBER_COLUMNS
 from scorecard import valid_time_pairs
 from station_crosswalk import apply_station_crosswalk, resolve_station_crosswalk
 from storm_comparison import forecast_label
@@ -135,7 +136,7 @@ def render_valid_time_storm(context, metadata, can_run, ui, downloads):
                                threshold=threshold), name='Forecast lead trend scores')
     downloads.add(pairs.filter(items=['station_id', 'source_station_id', 'target_time', 'valid_time',
                   'init_time', 'forecast_hour', 'model_value', 'obs_value', 'obs_valid_time',
-                  'obs_time_offset_minutes']), name='Forecast lead matched cases')
+                  'obs_time_offset_minutes', *REFS_MEMBER_COLUMNS]), name='Forecast lead matched cases')
 
     st.subheader('Station forecast trend')
     left, right = ui.columns(2)

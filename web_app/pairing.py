@@ -22,6 +22,7 @@ from minrh import prepare_minrh
 from forecast_archive import ENSEMBLE_COLUMNS
 
 from station_crosswalk import deduplicate_station_alias_rows, prefer_canonical_station
+from refs_members import REFS_MEMBER_COLUMNS
 from forecast_targets import forecast_target_time
 from config import (
     get_element_config,
@@ -302,7 +303,7 @@ def build_verification_pairs(
         model_col,
         "source_station_id",
     ]
-    optional_model_cols.extend([c for c in modeldf if c in ENSEMBLE_COLUMNS or c.startswith('prob_')])
+    optional_model_cols.extend([c for c in modeldf if c in (*ENSEMBLE_COLUMNS, *REFS_MEMBER_COLUMNS) or c.startswith('prob_')])
 
     required_obs_cols = [
         "station_id",

@@ -14,6 +14,7 @@ from data_downloads import DataDownloads
 from feedback_form import show_feedback
 from forecast_archive import probability_description, refs_root_control
 from page_controls import PageControls
+from refs_members import MEMBER_CYCLE_CAPTION, REFS_MEMBERS, model_label
 from scorecard import SCORECARD_METRICS, build_scorecards, load_scorecard_cases, plot_scorecard
 from station_metadata import normalize_station_metadata, network_elevation_controls
 from station_selection import parse_station_ids, selected_station_ids
@@ -30,7 +31,9 @@ fields = list(dict.fromkeys(field for available in model_fields.values() for fie
 element = ui.sidebar.selectbox('Element', fields, format_func=lambda field: get_element_config(field)['label'])
 cfg = get_element_config(element)
 obs = ui.sidebar.selectbox('Verification source', get_available_obs_sources(element))
-supported = [model for model, available in model_fields.items() if element in available]
+include_members = ui.sidebar.checkbox('Include individual REFS members')
+supported = [model for model, available in model_fields.items()
+             if element in available and (include_members or model not in REFS_MEMBERS)]
 refs_root = refs_root_control(ui.sidebar, paths['archive_root'], 'refs' in supported)
 forecasts = {model: coverage(paths['archive_root'], model, element, refs_root) for model in supported}
 observations = coverage(paths['archive_root'], obs, element, refs_root)
@@ -45,8 +48,11 @@ end = right.date_input('Verification end date (UTC)', default_end, key='end')
 valid_dates = preflight([observations], start, end)
 available = [model for model, source in forecasts.items()
              if any(low.date() <= end and start <= high.date() for low, high in source.spans)]
-models = ui.multiselect('Models with archive coverage in this period', available, default=available,
-                       format_func=str.upper, key=f'models_{element}')
+models = ui.multiselect('Models with archive coverage in this period', available,
+                       default=[model for model in available if model not in REFS_MEMBERS],
+                       format_func=model_label, key=f'models_{element}')
+if any(model in REFS_MEMBERS for model in models):
+    st.caption(MEMBER_CYCLE_CAPTION + ' The scorecard CSV includes the original source lead range.')
 if not available:
     st.info('No model archive overlaps the selected period for this element.')
 if ui.sidebar.checkbox('Use all archived forecast leads', value=True):
@@ -73,6 +79,8 @@ if any(is_probabilistic(model, element) for model in models):
                        'The probability scorecard uses event probabilities.')
 sample_mode = ui.radio('Verification sample', ['Shared cases', 'Each model’s available cases'],
                        horizontal=True)
+if sample_mode == 'Shared cases' and sum(model in REFS_MEMBERS for model in models) > 1:
+    st.caption('Selected REFS members also share the same REFS cycles on the point scorecard.')
 scope = ui.radio('Stations', ['Filtered metadata stations', 'Verification Overview selections', 'Enter station IDs'],
                  horizontal=True)
 metadata = pd.DataFrame()
@@ -122,7 +130,7 @@ if messages:
 if not frames:
     st.warning('No selected model produced matched forecast and observation cases for this request.')
     downloads.stop()
-missing = [model.upper() for model in saved['models'] if model not in frames]
+missing = [model_label(model) for model in saved['models'] if model not in frames]
 if missing:
     st.info(f'No matched cases for {", ".join(missing)}. See Model archive diagnostics in Downloads.')
 if saved['element'] != element:

@@ -25,6 +25,7 @@ from accumulation_storm import plot_accumulation_periods
 from station_distribution import plot_station_distribution
 from storm_initialization import initialization_controls
 from storm_trends import render_valid_time_storm
+from refs_members import MEMBER_TIMING_CAPTION, REFS_MEMBERS, model_label, model_option_label
 from comparison_loader import load_comparison_data
 from forecast_archive import refs_root_control, probability_description
 from probability_outcomes import probability_outcomes, highlight_outcomes, HIGHLIGHTS, POSITIVE_EVENT, ZERO_EVENT, UNKNOWN
@@ -57,7 +58,7 @@ st.caption('All displayed times are UTC.')
 mode = ui.radio('Storm view', ['By initialization time', 'By valid time'], horizontal=True, key='view')
 by_valid_time = mode == 'By valid time'
 archive_root = configured_paths()['archive_root']
-model = ui.sidebar.selectbox('Model', MODELS)
+model = ui.sidebar.selectbox('Model', MODELS, format_func=model_option_label)
 available_elements = [e for e in get_available_elements(model) if e in STORM_ELEMENTS]
 primary_refs_root = refs_root_control(ui.sidebar, archive_root, model == 'refs')
 forecast_coverage, element_labels = forecast_element_choices(archive_root, [model], available_elements, primary_refs_root)
@@ -75,7 +76,7 @@ model_b=None;percentile_b=None;offset_hours=0.;reference_hours=1.
 if compare_enabled:
     models_b=[m for m in MODELS if element in get_available_elements(m)]
     default_b='ndfd' if model!='ndfd' and 'ndfd' in models_b else 'nbmqmd' if 'nbmqmd' in models_b else models_b[0]
-    model_b=ui.sidebar.selectbox('Comparison model (B)',models_b,index=models_b.index(default_b),key='storm_model_b')
+    model_b=ui.sidebar.selectbox('Comparison model (B)',models_b,index=models_b.index(default_b),key='storm_model_b', format_func=model_option_label)
     if is_probabilistic(model_b,element):
         percentile_b=ui.sidebar.selectbox('B verification percentile',PERCENTILES,
             index=PERCENTILES.index('50'),key=f'storm_percentile_b_{element}')
@@ -83,6 +84,8 @@ if compare_enabled:
     reference_hours=ui.sidebar.number_input('Reference-time tolerance (hours)',min_value=0.,value=1.,step=.25,key='storm_reference_hours')
     st.sidebar.caption('B initialization = A initialization + offset. A negative offset uses an earlier B run. One nearest available B run is selected within tolerance. Scores use shared targets and the same matched observation.')
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model,model_b])
+if model in REFS_MEMBERS or model_b in REFS_MEMBERS:
+    st.caption(MEMBER_TIMING_CAPTION)
 threshold = ui.sidebar.number_input(f'Event threshold ({cfg["units"]})', value=float(cfg['default_threshold']),
                                     key=f'storm_threshold_{element}')
 operators = ['>=','>','<=','<']
@@ -197,7 +200,7 @@ if st.button('Generate Storm Timeseries',type='primary',disabled=not (can_run an
         if not stations:raise ValueError('Choose at least one station.')
         init=pd.to_datetime(init_text,utc=True,errors='raise').tz_convert(None)
         if pd.isna(init):raise ValueError('Enter a valid model initialization time.')
-        with st.spinner(f'Loading one {model.upper()} run for {len(stations):,} station(s)...'):
+        with st.spinner(f'Loading one {model_label(model)} run for {len(stations):,} station(s)...'):
             modeldf,obdf,message=fetch_data('Storm Specific Zoom',model,obs,start,end,stations,[],init,
                 {},percentile,element=element,archive_root=archive_root,obs_time_tolerance=f'{minutes}min',
                 refs_root=refs_root,include_station_aliases=True)
@@ -290,7 +293,7 @@ if comparing:
         downloads.file('Download shared storm cases (CSV)',shared.to_csv(index=False),
             file_name=f'storm_comparison_{saved["model"]}_{saved["model_b"]}_{saved["element"]}.csv',mime='text/csv')
 matching_label='matched by forecast date' if daily else f'observation tolerance ±{saved["minutes"]} min'
-st.caption(f"{saved['model'].upper()} {cfg['label']} — initialized {result['init']} UTC. "
+st.caption(f"{model_label(saved['model'])} {cfg['label']} — initialized {result['init']} UTC. "
            f"Event: {saved['operator']} {saved['threshold']:g} {cfg['units']}; {matching_label}.")
 left,right=ui.columns(2)
 valid_times=[pd.Timestamp(t) for t in cases.target_time.drop_duplicates().sort_values()]

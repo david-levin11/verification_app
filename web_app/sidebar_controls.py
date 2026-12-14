@@ -6,6 +6,7 @@ from archive_paths import configured_paths
 from wind_verification import COMPASS_SECTORS
 from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from forecast_archive import refs_root_control
+from refs_members import MEMBER_TIMING_CAPTION, REFS_MEMBERS, model_option_label
 from config import (MODELS, PERCENTILES, FORECAST_PROJECTION_GROUPS,
     get_available_elements, get_available_obs_sources, get_available_category_sets,
     get_element_config, get_projection_lead_bounds,
@@ -31,8 +32,10 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
 
     ui = PageControls(page_key).sidebar
     archive_root = configured_paths()['archive_root']
-    model = ui.selectbox('Model', MODELS, key='ui_model')
+    model = ui.selectbox('Model', MODELS, key='ui_model', format_func=model_option_label)
     refs_root=refs_root_control(ui,archive_root,model=='refs')
+    if model in REFS_MEMBERS:
+        st.sidebar.caption(MEMBER_TIMING_CAPTION)
     elements = get_available_elements(model)
     if not elements:
         st.sidebar.error(f'No elements configured for {model}'); st.stop()

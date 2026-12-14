@@ -14,6 +14,7 @@ from config import (MODELS, PERCENTILES, CATEGORY_CONFIG, get_available_elements
 from comparison_loader import load_comparison_data
 from reference_guide import render_reference_guide
 from forecast_archive import refs_root_control, probability_description
+from refs_members import MEMBER_TIMING_CAPTION, REFS_MEMBERS, REFS_MEMBER_COLUMNS, model_label, model_option_label
 from probability import forecast_probability_details
 from wind_verification import (filter_observed_speed, filter_observed_sector,
                                direction_cases, direction_scores)
@@ -41,8 +42,8 @@ st.caption('Both forecasts are scored against the same observation on matched ta
 models=[m for m in MODELS if m!='urma']
 archive_root=configured_paths()['archive_root']
 a_col,b_col=ui.columns(2)
-model_a=a_col.selectbox('Model A (reference)',models,index=models.index('ndfd'),key='compare_model_a')
-model_b=b_col.selectbox('Model B',models,index=models.index('nbm'),key='compare_model_b')
+model_a=a_col.selectbox('Model A (reference)',models,index=models.index('ndfd'),key='compare_model_a', format_func=model_option_label)
+model_b=b_col.selectbox('Model B',models,index=models.index('nbm'),key='compare_model_b', format_func=model_option_label)
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model_a,model_b])
 common=[e for e in get_available_elements(model_a) if e in get_available_elements(model_b)]
 if not common:
@@ -55,8 +56,8 @@ obs=ui.sidebar.selectbox('Verification Source',get_available_obs_sources(element
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
 percentile_a=(a_col.selectbox('Model A point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_a_{element}') if prob_a else None)
 percentile_b=(b_col.selectbox('Model B point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_b_{element}') if prob_b else None)
-label_a=f'A: {model_a.upper()}' + (f' p{percentile_a}' if prob_a else '')
-label_b=f'B: {model_b.upper()}' + (f' p{percentile_b}' if prob_b else '')
+label_a=f'A: {model_label(model_a)}' + (f' p{percentile_a}' if prob_a else '')
+label_b=f'B: {model_label(model_b)}' + (f' p{percentile_b}' if prob_b else '')
 if model_a==model_b and percentile_a==percentile_b:
     st.info('The models and point forecasts are identical; an offset can still compare different runs.')
 
@@ -80,6 +81,8 @@ obs_minutes=ui.sidebar.number_input('Observation time tolerance (minutes)',0,180
 ui.sidebar.caption('Accumulation durations must agree; the tolerance applies to window endpoints. Daily temperatures use their configured anchor date.')
 
 st.subheader('Forecast reference matching')
+if model_a in REFS_MEMBERS or model_b in REFS_MEMBERS:
+    st.caption(MEMBER_TIMING_CAPTION + ' Use zero offset to compare members from the same REFS cycle.')
 use_offset=ui.checkbox('Offset Model B reference time relative to Model A',key='compare_use_offset')
 offset=ui.number_input('Model B offset (hours; negative = earlier)',-72.0,72.0,-6.0,step=1.0,key='compare_offset') if use_offset else 0.
 ref_tolerance=ui.number_input('Reference-time tolerance (hours)',0.0,6.0,1.0,step=.5,key='compare_ref_tolerance')
@@ -200,8 +203,8 @@ if saved!=context:
 element=saved['element'];cfg=get_element_config(element)
 model_a,model_b=saved['model_a'],saved['model_b']
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
-label_a='A: '+model_a.upper()+(f' p{saved["percentile_a"]}' if prob_a else '')
-label_b='B: '+model_b.upper()+(f' p{saved["percentile_b"]}' if prob_b else '')
+label_a='A: '+model_label(model_a)+(f' p{saved["percentile_a"]}' if prob_a else '')
+label_b='B: '+model_label(model_b)+(f' p{saved["percentile_b"]}' if prob_b else '')
 for message in result['warnings']:downloads.issue(message)
 diag=result['diagnostics']
 if crosswalk := result.get('crosswalk'):
@@ -315,11 +318,11 @@ with prob_tab:
         if not(prob_a and prob_b):
             st.info('Only one model provides a probability distribution. The point forecasts are compared above; probability diagnostics below describe that model alone.')
         ptable=[]
-        for label,summary,prob in [('A: '+model_a.upper(),result['summary_a'],prob_a),('B: '+model_b.upper(),result['summary_b'],prob_b)]:
+        for label,summary,prob in [('A: '+model_label(model_a),result['summary_a'],prob_a),('B: '+model_label(model_b),result['summary_b'],prob_b)]:
             if prob:ptable.append({'Model':label,'Probability cases':summary.get('n_prob',0),
                 'Brier score':summary.get('brier_score',np.nan),'Reliability error':summary.get('reliability_error',np.nan)})
         downloads.add(pd.DataFrame(ptable),hide_index=True, name='Probability scores')
-        fig=plot_probability_comparison(pairs,element,saved['threshold'],saved['operator'],'A: '+model_a.upper(),'B: '+model_b.upper(),prob_a,prob_b)
+        fig=plot_probability_comparison(pairs,element,saved['threshold'],saved['operator'],'A: '+model_label(model_a),'B: '+model_label(model_b),prob_a,prob_b)
         render_chart(fig, 'model comparison reliability plot')
         st.caption('Both probabilistic models use the intersection of valid probability cases. '+probability_description('refs' in [model_a,model_b])+' Reliability error uses 10% probability bins.')
     else:st.info('Neither selected model/element provides archived probability distributions.')
@@ -334,7 +337,7 @@ with st.container():
         'actual_offset_hours','reference_error_hours','a_model_value','b_model_value','obs_value',
         'a_forecast_direction','b_forecast_direction','observed_direction',
         'obs_valid_time','obs_time_offset_minutes','obs_window_start','obs_window_end']
-    columns += [side+'_'+name for side in ['a','b'] for name in ['n_available','n_expected','complete','statistics_config','forecast_probability','probability_source']]
+    columns += [side+'_'+name for side in ['a','b'] for name in ['n_available','n_expected','complete','statistics_config','forecast_probability','probability_source',*REFS_MEMBER_COLUMNS]]
     downloads.add(pairs[[c for c in columns if c in pairs]].head(1000),hide_index=True,use_container_width=True, name='Paired cases preview')
     downloads.file('Download all paired cases (CSV)',pairs.to_csv(index=False),
                        file_name='model_comparison_cases.csv',mime='text/csv',key='compare_download')

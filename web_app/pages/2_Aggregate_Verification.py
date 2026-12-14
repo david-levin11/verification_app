@@ -20,6 +20,7 @@ from station_crosswalk import (apply_station_crosswalk, canonical_station_ids,
                                canonical_station_metadata, resolve_station_crosswalk)
 from station_metadata import read_station_metadata
 from precipitation_skill import PRECIPITATION_ELEMENTS
+from refs_members import model_label
 from verification_charts import render_precipitation_skill, render_time_scores
 from forecast_archive import probability_description
 from probability import forecast_probability_details
@@ -333,7 +334,7 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
     if element == 'temp2m':
         show_temperature_time_series(merged, model, percentile)
 
-    label = f'{model.upper()} p{percentile}' if model_is_probabilistic else model.upper()
+    label = f'{model_label(model)} p{percentile}' if model_is_probabilistic else model_label(model)
     labels = {'model_value': label}
     event_threshold = result_context.get('threshold', threshold)
     event_operator = result_context.get('threshold_operator', threshold_operator)

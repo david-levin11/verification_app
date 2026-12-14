@@ -5,7 +5,7 @@ from config import get_element_config, get_percentile_columns, is_probabilistic
 from pairing import build_verification_pairs, get_model_value_column
 from metrics import compute_summary_metrics
 from probability import forecast_probabilities, probability_scores
-from forecast_targets import forecast_target_time
+from forecast_targets import forecast_target_time, matching_known_windows
 from minrh import prepare_minrh
 from station_crosswalk import apply_station_crosswalk, prefer_canonical_station
 
@@ -49,6 +49,8 @@ def prepare_forecasts(frame, model, element, percentile=None):
     else:
         column = get_model_value_column(result, model, element)
     result['model_value'] = pd.to_numeric(result[column], errors='coerce')
+    if model == 'urma' and element in {'maxt', 'mint'} and 'coverage_ok' in result:
+        result = result.loc[result.coverage_ok.eq(True)].copy()
     # Keep forecast direction distinct from the direction of the matched report.
     for direction_col in get_element_config(element).get('forecast_direction_candidates', []):
         if direction_col in result:
@@ -92,7 +94,9 @@ def match_forecasts(model_a_frame, model_b_frame, model_a, model_b, element,
         b = prefer_canonical_station(b, 'source_station_id')
     a = a.drop_duplicates(keys, keep='last')
     b = b.drop_duplicates(keys, keep='last')
-    if matching == 'cutoff':
+    analysis_comparison = (model_a == 'urma') != (model_b == 'urma')
+    forecast_side = 'b' if model_a == 'urma' and analysis_comparison else 'a'
+    if matching == 'cutoff' and not analysis_comparison:
         if cutoff is None:
             raise ValueError('A common reference cutoff is required')
         cutoff = pd.Timestamp(cutoff)
@@ -102,18 +106,29 @@ def match_forecasts(model_a_frame, model_b_frame, model_a, model_b, element,
             ['station_id','target_time'], keep='last')
         b = b[b.init_time.le(cutoff + pd.Timedelta(hours=offset_hours))].sort_values(
             'init_time', kind='stable').drop_duplicates(['station_id','target_time'], keep='last')
-    elif matching != 'reference':
+    elif matching != 'reference' and not analysis_comparison:
         raise ValueError('Unknown reference matching mode')
-    # The lead range belongs to A. B leads deliberately differ with an offset.
-    a = a[a.forecast_hour.between(lead_min, lead_max)].copy()
-    diagnostics['a_eligible'] = len(a)
+    if forecast_side == 'a':
+        a = a.loc[a.forecast_hour.between(lead_min, lead_max)].copy()
+    else:
+        b = b.loc[b.forecast_hour.between(lead_min, lead_max)].copy()
+    eligible = len(a) if forecast_side == 'a' else len(b)
+    diagnostics.update(a_eligible=len(a), forecast_eligible=eligible)
     a['_case_id'] = np.arange(len(a))
     a = a.rename(columns={c:'a_'+c for c in a if c not in ['station_id','target_time','_case_id']})
     b = b.rename(columns={c:'b_'+c for c in b if c not in ['station_id','target_time']})
     if a.empty or b.empty:
-        diagnostics.update(forecast_matches=0, a_unmatched=len(a))
+        diagnostics.update(forecast_matches=0, a_unmatched=len(a), forecast_unmatched=eligible)
         return pd.DataFrame(), diagnostics
-    if matching == 'cutoff':
+    if analysis_comparison:
+        # URMA has one analysis per target. Reuse it across the eligible forecast leads.
+        target_keys = ['station_id', 'target_time']
+        if forecast_side == 'a':
+            merged = a.merge(b.drop_duplicates(target_keys, keep='last'), on=target_keys, validate='many_to_one')
+        else:
+            merged = a.drop_duplicates(target_keys, keep='last').merge(b, on=target_keys, validate='one_to_many')
+        merged = merged.loc[matching_known_windows(merged, 'a_window_', 'b_window_')]
+    elif matching == 'cutoff':
         merged = a.merge(b, on=['station_id','target_time'], how='left', validate='one_to_one')
     else:
         tolerance = pd.Timedelta(reference_tolerance)
@@ -124,7 +139,11 @@ def match_forecasts(model_a_frame, model_b_frame, model_a, model_b, element,
             left_on='_desired_b_reference', right_on='b_init_time',
             by=['station_id','target_time'], direction='nearest', tolerance=tolerance)
     merged = merged.dropna(subset=['b_init_time','b_model_value']).copy()
-    diagnostics.update(forecast_matches=len(merged), a_unmatched=len(a)-len(merged))
+    diagnostics.update(forecast_matches=len(merged), a_unmatched=len(a)-merged._case_id.nunique(),
+                       forecast_unmatched=eligible-len(merged))
+    if analysis_comparison:
+        merged['lead_day'] = lead_group(merged[f'{forecast_side}_forecast_hour'])
+        return merged, diagnostics
     if not merged.empty:
         merged['actual_offset_hours'] = (merged.b_init_time - merged.a_init_time).dt.total_seconds()/3600
         merged['requested_offset_hours'] = offset_hours
@@ -150,6 +169,14 @@ def attach_shared_observations(matched, observations, model_a, element,
                 'obs_time_offset_minutes','obs_window_start','obs_window_end','pair_date','obs_station_id']
     if element=='minrh':
         obs_cols.extend(c for c in ['coverage_ok','n_obs','max_gap_minutes','rh_sensor'] if c in paired)
+    if element in {'maxt', 'mint'}:
+        for edge in ('start', 'end'):
+            name = f'obs_window_{edge}'
+            raw = f'window_{edge}'
+            if name not in paired and raw in observations:
+                column = f'{raw}_obs' if raw in anchor else raw
+                if column in paired:
+                    paired[name] = paired[column]
     # Date extrema retain their existing configured anchor-date convention.
     for col in get_element_config(element).get('direction_candidates', []):
         observed_col = col + '_obs' if col + '_obs' in paired else col
@@ -176,6 +203,8 @@ def comparison_cases(a, b, observations, model_a, model_b, element,
         percentile_a,percentile_b,**matching_options)
     pairs = attach_shared_observations(matched,observations,model_a,element,
                                       percentile_a,obs_source,obs_time_tolerance)
+    if model_b == 'urma' and element in {'maxt', 'mint'} and not pairs.empty:
+        pairs = pairs.loc[matching_known_windows(pairs, 'b_window_', 'obs_window_')]
     diagnostics.update(observation_rows=len(observations), matched_cases=len(pairs),
                        missing_observations=len(matched)-len(pairs))
     return pairs, diagnostics

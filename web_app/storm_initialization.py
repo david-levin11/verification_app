@@ -15,7 +15,8 @@ def initialization_hours(model,element):
     if source=='nbmqmd':return [0,12]
     # Experimental QMD is run separately and can start on either 12-hour sequence.
     if source in REFS_MEMBERS or source in ['nbmqmd_exp','hrrr','rrfs','refs']:return [0,6,12,18]
-    if source=='urma':return list(range(0,24,3))
+    if source == 'urma':
+        return {'maxt': [6], 'mint': [18]}.get(element, list(range(24)))
     # NDFD references can occur at any hour; do not invent a four-cycle schedule.
     return list(range(24))
 
@@ -29,8 +30,9 @@ def initialization_controls(ui,model,element,default=None):
         if not pd.isna(parsed):default=parsed.tz_convert(None)
     hours=initialization_hours(model,element)
     left,right=ui.columns(2)
-    day=left.date_input('Model Init Date',default.date(),key='storm_init_date')
-    hour=right.selectbox('Model Init Hour (UTC)',hours,
+    label = 'Analysis' if model == 'urma' else 'Model Init'
+    day=left.date_input(f'{label} Date',default.date(),key='storm_init_date')
+    hour=right.selectbox(f'{label} Hour (UTC)',hours,
         index=hours.index(default.hour) if default.hour in hours else 0,
         format_func=lambda value:f'{value:02d}Z',key='storm_init_hour')
     if model=='nbm' and element in QMD_NBM_ELEMENTS:

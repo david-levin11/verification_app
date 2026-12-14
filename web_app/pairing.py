@@ -23,7 +23,7 @@ from forecast_archive import ENSEMBLE_COLUMNS
 
 from station_crosswalk import deduplicate_station_alias_rows, prefer_canonical_station
 from refs_members import REFS_MEMBER_COLUMNS
-from forecast_targets import forecast_target_time
+from forecast_targets import forecast_target_time, matching_known_windows
 from config import (
     get_element_config,
     get_percentile_columns,
@@ -244,10 +244,13 @@ def build_verification_pairs(
     For obs == 'obs', this uses merge_asof with a time tolerance because
     Synoptic observation times may not land exactly on model valid_time.
 
-    For obs == 'urma', this first attempts an exact match on station_id and
-    valid_time. If station_id is unavailable in the URMA dataframe, it falls
-    back to valid_time only.
+    URMA instantaneous references match on station ID and exact valid time.
+    Daily extrema use the verification date and match window bounds when both
+    sides provide them.
     """
+    if model == obs == 'urma':
+        raise ValueError('Choose station observations to verify URMA.')
+
     if modeldf is None or modeldf.empty:
         return pd.DataFrame()
 
@@ -284,6 +287,12 @@ def build_verification_pairs(
 
     modeldf["model_value"] = pd.to_numeric(modeldf[model_col], errors="coerce")
     obdf["obs_value"] = pd.to_numeric(obdf[obs_col], errors="coerce")
+
+    if element in {'maxt', 'mint'}:
+        if model == 'urma' and 'coverage_ok' in modeldf:
+            modeldf = modeldf.loc[modeldf.coverage_ok.eq(True)].copy()
+        if obs == 'urma' and 'coverage_ok' in obdf:
+            obdf = obdf.loc[obdf.coverage_ok.eq(True)].copy()
 
     if element == 'gust':
         modeldf['model_value'] = modeldf['model_value'].replace([float('inf'), -float('inf')], float('nan'))
@@ -349,6 +358,20 @@ def build_verification_pairs(
         for extra_col in ["date", "window_start", "window_end"]:
             if extra_col not in required_obs_cols and extra_col not in optional_obs_cols:
                 optional_obs_cols.append(extra_col)
+        if 'urma' in (model, obs):
+            if model == 'urma':
+                optional_model_cols.append('date')
+            for edge in ('start', 'end'):
+                raw = f'window_{edge}'
+                if raw in modeldf:
+                    name = f'model_window_{edge}'
+                    modeldf[name] = modeldf[raw]
+                    optional_model_cols.append(name)
+                if raw in obdf:
+                    name = f'obs_window_{edge}'
+                    obdf[name] = obdf[raw]
+                    optional_obs_cols.append(name)
+
     # Keep percentile columns if available. This allows reliability/rank
     # histogram functions to continue using the probabilistic information.
     if is_probabilistic(model, element):
@@ -440,6 +463,9 @@ def build_verification_pairs(
             suffixes=("_model", "_obs"),
         )
 
+        if 'urma' in (model, obs):
+            merged = merged.loc[matching_known_windows(merged, 'model_window_', 'obs_window_')]
+
         # For date-based daily extrema, keep the model valid_time as the
         # standardized valid_time used by downstream metrics/plots.
         if "valid_time_model" in merged.columns:
@@ -483,9 +509,10 @@ def build_verification_pairs(
             suffixes=("_model", "_obs"),
         )
     else:
-        # your existing URMA/exact merge logic
-        # Analysis-style verification source, usually exact valid_time match.
-        if "obs_station_id" in obdf:
+        # A gridded analysis must match the station and analysis timestamp.
+        if obs == "urma":
+            if "station_id" not in obdf:
+                raise ValueError("URMA analysis records require station IDs")
             obdf = obdf.drop_duplicates(["station_id", "valid_time"], keep="last")
         if "station_id" in obdf.columns and "station_id" in modeldf.columns:
             merged = pd.merge(

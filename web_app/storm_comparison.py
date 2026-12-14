@@ -26,20 +26,23 @@ def compare_storm_runs(a, b, observations, model_a, model_b, element, init,
     a = prepare_forecasts(a, model_a, element, percentile_a)
     a = a[a.init_time.eq(init)].copy() if not a.empty else a
     b = prepare_forecasts(b, model_b, element, percentile_b)
-    desired = init + pd.Timedelta(hours=offset_hours)
-    runs = pd.DataFrame({'init': b.init_time.drop_duplicates() if not b.empty else pd.Series(dtype='datetime64[ns]')})
-    runs['distance'] = (runs['init']-desired).abs()
-    runs = runs[runs.distance.le(tolerance)].sort_values(['distance','init'])
-    if runs.empty:
-        return pd.DataFrame(), dict(a_eligible=len(a), forecast_matches=0,
-            a_unmatched=len(a), matched_cases=0, missing_observations=0,
-            desired_b_init=desired, selected_b_init=None)
-    selected = runs.iloc[0]['init']
-    b = b[b.init_time.eq(selected)].copy()
+    selected = desired = None
+    if model_b != 'urma':
+        desired = init + pd.Timedelta(hours=offset_hours)
+        runs = pd.DataFrame({'init': b.init_time.drop_duplicates() if not b.empty else pd.Series(dtype='datetime64[ns]')})
+        runs['distance'] = (runs['init']-desired).abs()
+        runs = runs[runs.distance.le(tolerance)].sort_values(['distance','init'])
+        if runs.empty:
+            return pd.DataFrame(), dict(a_eligible=len(a), forecast_matches=0,
+                a_unmatched=len(a), matched_cases=0, missing_observations=0,
+                desired_b_init=desired, selected_b_init=None)
+        selected = runs.iloc[0]['init']
+        b = b[b.init_time.eq(selected)].copy()
+    forecast = b if model_a == 'urma' and model_b != 'urma' else a
     shared, diagnostics = comparison_cases(a, b, observations, model_a, model_b, element,
         percentile_a, percentile_b, obs_source=obs_source, obs_time_tolerance=obs_tolerance,
         offset_hours=offset_hours, reference_tolerance=reference_tolerance,
-        lead_max=float(a.forecast_hour.max()) if not a.empty else 0)
+        lead_max=float(forecast.forecast_hour.max()) if not forecast.empty else 0)
     diagnostics.update(desired_b_init=desired, selected_b_init=selected)
     if not shared.empty:
         shared['a_error'] = shared.a_model_value-shared.obs_value

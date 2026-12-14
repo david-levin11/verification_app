@@ -4,7 +4,7 @@ import duckdb
 import pandas as pd
 from minrh import prepare_minrh
 from forecast_targets import forecast_target_sql
-from archive_files import resolve_archive_paths, gust_observation_coverage
+from archive_files import resolve_archive_paths, gust_observation_coverage, reference_archive_end
 from station_crosswalk import archive_station_ids
 from forecast_archive import register_forecast_archive, archive_diagnostics
 from config import (get_model_pair_date_column, get_obs_filter_time_column,
@@ -45,13 +45,14 @@ def load_comparison_data(root, model_a, model_b, obs, element, start, end,
     warnings = []
     def query(model, observation=False):
         if observation:
-            padding = tolerance if get_pairing_method(element) == 'time' else pd.Timedelta(0)
+            padding = tolerance if model != 'urma' and get_pairing_method(element) == 'time' else pd.Timedelta(0)
             lo, hi = start - padding, end + padding
             read_start = lo
         else:
             lo, hi = start, end
             read_start = start - pd.Timedelta(hours=lookback_hours)
-        read_end = hi + (pd.Timedelta(days=1) if not observation and element == "maxt" else pd.Timedelta(0))
+        read_end = (reference_archive_end(model, element, hi) if observation else
+                    hi + (pd.Timedelta(days=1) if element == 'maxt' else pd.Timedelta(0)))
         files, missing, source_warnings = resolve_archive_paths(
             root, model, element, read_start, read_end, observation=observation,refs_root=refs_root)
         warnings.extend(source_warnings)

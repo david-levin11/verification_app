@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 from feedback_form import show_feedback
 from config import (MODELS, PERCENTILES, CATEGORY_CONFIG, get_available_elements,
-                    get_available_obs_sources, get_element_config, is_probabilistic)
+                    get_available_obs_sources, get_element_config, get_pairing_method, is_probabilistic)
 from comparison_loader import load_comparison_data
 from reference_guide import render_reference_guide
 from forecast_archive import refs_root_control, probability_description
@@ -38,12 +38,13 @@ ui = PageControls('compare')
 sync_map_selection('compare', 'compare_stations')
 
 st.title('Model Comparison')
-st.caption('Both forecasts are scored against the same observation on matched targets.')
-models=[m for m in MODELS if m!='urma']
+st.caption('Both selections are scored against the same reference on matched targets.')
+models=MODELS
 archive_root=configured_paths()['archive_root']
 a_col,b_col=ui.columns(2)
 model_a=a_col.selectbox('Model A (reference)',models,index=models.index('ndfd'),key='compare_model_a', format_func=model_option_label)
-model_b=b_col.selectbox('Model B',models,index=models.index('nbm'),key='compare_model_b', format_func=model_option_label)
+models_b = [m for m in models if not m == model_a == 'urma']
+model_b=b_col.selectbox('Model B',models_b,index=models_b.index('nbm'),key='compare_model_b', format_func=model_option_label)
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model_a,model_b])
 common=[e for e in get_available_elements(model_a) if e in get_available_elements(model_b)]
 if not common:
@@ -52,7 +53,7 @@ if not common:
 forecast_coverage, element_labels = forecast_element_choices(archive_root, [model_a, model_b], common, refs_root)
 element = ui.sidebar.selectbox('Shared element', common, key='compare_element', format_func=element_labels.__getitem__)
 cfg=get_element_config(element)
-obs=ui.sidebar.selectbox('Verification Source',get_available_obs_sources(element),key=f'compare_obs_{element}')
+obs=ui.sidebar.selectbox('Verification Source',get_available_obs_sources(element, model_a, model_b),key=f'compare_obs_{element}')
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
 percentile_a=(a_col.selectbox('Model A point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_a_{element}') if prob_a else None)
 percentile_b=(b_col.selectbox('Model B point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_b_{element}') if prob_b else None)
@@ -69,25 +70,30 @@ d1,d2=ui.sidebar.columns(2)
 start=d1.date_input('Start Date',default_start,key='compare_start')
 end=d2.date_input('End Date',default_end,key='compare_end')
 can_run=preflight(sources,start,end,st.sidebar)
+lead_side = 'B' if model_a == 'urma' else 'A'
 l1,l2=ui.sidebar.columns(2)
-lead_min=l1.number_input('A minimum lead (h)',0,240,0,step=3,key='compare_lead_min')
-lead_max=l2.number_input('A maximum lead (h)',0,240,168,step=3,key='compare_lead_max')
+lead_min=l1.number_input(f'{lead_side} minimum lead (h)',0,240,0,step=3,key='compare_lead_min')
+lead_max=l2.number_input(f'{lead_side} maximum lead (h)',0,240,168,step=3,key='compare_lead_max')
 threshold=ui.sidebar.selectbox(f'Event threshold ({cfg["units"]})',cfg['thresholds'],
     index=cfg['thresholds'].index(cfg['default_threshold']),key=f'compare_threshold_{element}')
 operators=['>=','>','<=','<']
 operator=ui.sidebar.selectbox('Event definition',operators,
     index=operators.index(cfg.get('threshold_operator','>=')),key=f'compare_operator_{element}')
-obs_minutes=ui.sidebar.number_input('Observation time tolerance (minutes)',0,180,60,step=5,key='compare_obs_tolerance')
+obs_minutes=0 if obs == 'urma' else ui.sidebar.number_input('Observation time tolerance (minutes)',0,180,60,step=5,key='compare_obs_tolerance')
 ui.sidebar.caption('Accumulation durations must agree; the tolerance applies to window endpoints. Daily temperatures use their configured anchor date.')
 
 st.subheader('Forecast reference matching')
 if model_a in REFS_MEMBERS or model_b in REFS_MEMBERS:
     st.caption(MEMBER_TIMING_CAPTION + ' Use zero offset to compare members from the same REFS cycle.')
-use_offset=ui.checkbox('Offset Model B reference time relative to Model A',key='compare_use_offset')
-offset=ui.number_input('Model B offset (hours; negative = earlier)',-72.0,72.0,-6.0,step=1.0,key='compare_offset') if use_offset else 0.
-ref_tolerance=ui.number_input('Reference-time tolerance (hours)',0.0,6.0,1.0,step=.5,key='compare_ref_tolerance')
-st.caption(f'For each A forecast, select B at A reference {offset:+g} hours, within ±{ref_tolerance:g} hours. Valid targets must match. Actual offsets and both leads appear in the paired data.')
-render_reference_guide(ui,model_a,model_b,element,offset,ref_tolerance)
+if 'urma' in (model_a, model_b):
+    offset = ref_tolerance = 0.
+    st.caption(f'URMA is matched by station and target. Lead limits use Model {lead_side}.')
+else:
+    use_offset=ui.checkbox('Offset Model B reference time relative to Model A',key='compare_use_offset')
+    offset=ui.number_input('Model B offset (hours; negative = earlier)',-72.0,72.0,-6.0,step=1.0,key='compare_offset') if use_offset else 0.
+    ref_tolerance=ui.number_input('Reference-time tolerance (hours)',0.0,6.0,1.0,step=.5,key='compare_ref_tolerance')
+    st.caption(f'For each A forecast, select B at A reference {offset:+g} hours, within ±{ref_tolerance:g} hours. Valid targets must match. Actual offsets and both leads appear in the paired data.')
+    render_reference_guide(ui,model_a,model_b,element,offset,ref_tolerance)
 
 read_metadata = st.cache_data(read_station_metadata)
 
@@ -213,11 +219,25 @@ if crosswalk := result.get('crosswalk'):
         hide_index=True, name='Station crosswalk'
     )
 st.subheader(f'{label_a} versus {label_b}: {cfg["label"]}')
-st.caption(f'B offset {saved["offset"]:+g} h; observation tolerance {saved["obs_minutes"]} min; reference tolerance ±{saved["ref_tolerance"]:g} h.')
+analysis_comparison = 'urma' in (model_a, model_b)
+lead_side = 'B' if model_a == 'urma' else 'A'
+if analysis_comparison:
+    st.caption(f'URMA is matched by station and target. Lead limits use Model {lead_side}.')
+else:
+    st.caption(f'B offset {saved["offset"]:+g} h, reference tolerance ±{saved["ref_tolerance"]:g} h.')
+if get_pairing_method(element) == 'date':
+    st.caption('Daily references match the window start date.')
+elif saved['obs'] == 'urma':
+    st.caption('URMA references match exact valid times.')
+else:
+    st.caption(f'Observation tolerance {saved["obs_minutes"]} min.')
 c1,c2,c3,c4=ui.columns(4)
 c1.metric('Shared cases',f'{len(pairs):,}')
-c2.metric('A forecasts without B match',f'{diag.get("a_unmatched",0):,}')
-c3.metric('Matched forecasts without obs',f'{diag.get("missing_observations",0):,}')
+if analysis_comparison:
+    c2.metric(f'{lead_side} forecasts without URMA match', f'{diag.get("forecast_unmatched", 0):,}')
+else:
+    c2.metric('A forecasts without B match',f'{diag.get("a_unmatched",0):,}')
+c3.metric('Matched forecasts without reference',f'{diag.get("missing_observations",0):,}')
 c4.metric('Observed events',f'{result["summary_a"].get("hits",0)+result["summary_a"].get("misses",0):,}')
 if saved.get('speed_minimum') is not None:
     st.caption(f"{cfg['label']} scores use observed value ≥ {saved['speed_minimum']:g} kt: {diag['cases_excluded_by_speed_minimum']:,} of {diag['cases_before_speed_filter']:,} cases excluded. The same retained cases are used for both models and all speed/probability plots.")
@@ -230,7 +250,7 @@ if pairs.empty:
     downloads.add_json(diag);downloads.stop()
 if saved.get('verify_direction'):
     st.subheader('Wind-speed comparison')
-st.caption(f'Event: {element} {saved["operator"]} {saved["threshold"]} {cfg["units"]}. Lead filtering/grouping uses Model A; Model B leads are shown separately. Results pool the shared cases. "Better" indicates the smaller error or higher score, not statistical significance.')
+st.caption(f'Event: {element} {saved["operator"]} {saved["threshold"]} {cfg["units"]}. Lead filtering and grouping use Model {lead_side}. Results pool the shared cases. "Better" indicates the smaller error or higher score, not statistical significance.')
 metrics=result['scores'].copy()
 metrics['better']=metrics.better.replace({'A':label_a,'B':label_b})
 downloads.add(metrics[['label','a','b','difference','better']].rename(
@@ -253,13 +273,13 @@ lead_tab, map_tab, condition_tab, prob_tab, *extra_tabs = st.tabs(tab_names)
 with lead_tab:
     render_time_scores(pairs, element, saved['threshold'], saved['operator'],
                        {'a': label_a, 'b': label_b}, ui, downloads, metric=metric,
-                       probability_a=prob_a, probability_b=prob_b)
+                       probability_a=prob_a, probability_b=prob_b, lead_side=lead_side.lower())
     st.subheader('Scores by forecast day')
     table=grouped_scores(pairs,'lead_day',element,saved['threshold'],saved['operator'],prob_a,prob_b)
-    fig=plot_group_scores(table,'lead_day',metric,label_a,label_b,'Model A forecast day')
+    fig=plot_group_scores(table,'lead_day',metric,label_a,label_b,f'Model {lead_side} forecast day')
     render_chart(fig, 'model comparison lead scores')
     downloads.add(table[table.metric.eq(metric)][['lead_day','n','observed_events','n_prob','a','b','difference']],hide_index=True, name='Lead scores')
-    st.caption('Days use Model A leads: Day 1 = 0–24 h, Day 2 = >24–48 h, through Day 7 = >144–168 h. All archived projections in the lead range are eligible; only shared station/valid targets are scored. Actual Model B leads can differ with an offset.')
+    st.caption(f'Days use Model {lead_side} leads. Day 1 covers 0–24 h, Day 2 covers leads above 24 through 48 h.')
 with map_tab:
     station_table=grouped_scores(pairs,'station_id',element,saved['threshold'],saved['operator'],prob_a,prob_b)
     minimum=ui.number_input('Minimum shared cases per station',1,10000,10,key='compare_min_cases')

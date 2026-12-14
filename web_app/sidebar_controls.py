@@ -42,7 +42,7 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
     forecast_coverage, element_labels = forecast_element_choices(archive_root, [model], elements, refs_root)
     element = ui.selectbox('Element', elements, key='ui_element', format_func=element_labels.__getitem__)
     element_cfg = get_element_config(element)
-    obs = ui.selectbox('Verification Source', get_available_obs_sources(element), key='ui_obs')
+    obs = ui.selectbox('Verification Source', get_available_obs_sources(element, model), key='ui_obs')
     model_is_probabilistic = is_probabilistic(model, element)
     percentile = None
     if model_is_probabilistic:
@@ -51,14 +51,15 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
     else:
         st.sidebar.caption('Deterministic model/element: percentile verification disabled.')
     st.sidebar.markdown('### Forecast Projection')
-    use_all = ui.checkbox('Use all forecast hours', key='ui_use_all_forecast_hours')
+    use_all = model == 'urma' or ui.checkbox('Use all forecast hours', key='ui_use_all_forecast_hours')
     projections = [p for p in FORECAST_PROJECTION_GROUPS if p != 'All']
     forecast_projection_start = forecast_projection_end = None
     forecast_hours = None
     forecast_lead_range = None
     if use_all or not projections:
         forecast_projection = 'All'
-        st.sidebar.caption('Use every archived forecast projection; no cadence or lead whitelist is applied.')
+        st.sidebar.caption('URMA analyses have zero forecast lead.' if model == 'urma'
+                           else 'Use every archived forecast projection; no cadence or lead whitelist is applied.')
     else:
         forecast_projection_start = ui.selectbox('Start projection', projections, key='ui_forecast_projection_start')
         forecast_projection_end = ui.selectbox('End projection', projections,
@@ -87,10 +88,12 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
     threshold_operator = ui.selectbox('Event definition', operators,
         index=operators.index(element_cfg.get('threshold_operator', '>=')), key=f'ui_threshold_operator_{element}',
         help='Applied consistently to forecast values, observations, and probabilities.')
-    tolerance = ui.number_input('Observation time tolerance (minutes)', min_value=0, max_value=180,
+    tolerance = 0 if obs == 'urma' else ui.number_input('Observation time tolerance (minutes)', min_value=0, max_value=180,
         value=60, step=5, key='ui_obs_tolerance_minutes',
         help='Nearest report to the forecast valid time or accumulation endpoint; 0 requires exact matching.')
     obs_time_tolerance = f'{tolerance}min'
+    if obs == 'urma':
+        st.sidebar.caption('Hourly URMA references match exact valid times.')
     st.sidebar.caption('Daily temperatures use their configured date; accumulation durations must agree.')
     minimum_observed_speed = None
     observed_sectors = ()

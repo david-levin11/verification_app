@@ -21,7 +21,7 @@ from test_refs_station_plume import reports
     ('hrrr','wind',[0,6,12,18]),('rrfs','rh',[0,6,12,18]),('refs','precip6hr',[0,6,12,18]),
     ('nbm','maxt',[0,12]),('nbm','mint',[0,12]),
     ('nbm','precip6hr',[0,12]),('nbm','precip24hr',[0,12]),
-    ('urma','wind',list(range(0,24,3))),('ndfd','wind',list(range(24)))])
+    ('urma','wind',list(range(24))),('urma','maxt',[6]),('urma','mint',[18]),('ndfd','wind',list(range(24)))])
 def test_initialization_hours_match_archiver_source_rules(model,element,hours):
     assert initialization_hours(model,element)==hours
 

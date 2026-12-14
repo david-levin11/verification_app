@@ -4,7 +4,7 @@ from minrh import prepare_minrh
 from pathlib import Path
 from config import get_obs_time_column, get_obs_filter_time_column, get_pairing_method
 from forecast_targets import forecast_target_sql
-from archive_files import resolve_archive_paths, gust_observation_coverage, forecast_archive_lookback
+from archive_files import resolve_archive_paths, gust_observation_coverage, forecast_archive_lookback, reference_archive_end
 from datetime import date, datetime
 from forecast_archive import register_forecast_archive, archive_diagnostics
 from station_crosswalk import archive_station_ids
@@ -71,7 +71,7 @@ def fetch_data(
             raise ValueError('Invalid forecast lead range')
     if tolerance < pd.Timedelta(0):
         raise ValueError("Observation time tolerance must be non-negative")
-    padding = tolerance if get_pairing_method(element) == "time" else pd.Timedelta(0)
+    padding = tolerance if obs != "urma" and get_pairing_method(element) == "time" else pd.Timedelta(0)
     obs_query_start = query_start - padding
     obs_query_end = query_end + padding
     target_sql = forecast_target_sql(model, element)
@@ -123,7 +123,7 @@ def fetch_data(
         )
 
     obfiles, missing_obfiles, source_warnings = resolve_archive_paths(
-        archive_root, obs, element, obs_query_start, obs_query_end, observation=True)
+        archive_root, obs, element, obs_query_start, reference_archive_end(obs, element, obs_query_end), observation=True)
     warnings.extend(source_warnings)
 
     if not obfiles:

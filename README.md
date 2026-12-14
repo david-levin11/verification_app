@@ -394,6 +394,25 @@ zero offset to compare members from the same REFS cycle. Shared scorecard
 samples also match the REFS cycles across selected members. Paired-case
 downloads include the member ID, native initialization time and native lead.
 
+## URMA verification
+
+URMA can verify forecasts of 2-meter temperature, relative humidity, MaxT,
+and MinT in every verification page, including Verification Scorecard. Select
+URMA as the model to evaluate its analyses against station observations in
+Verification Overview, Selected-Site Verification, Storm Zoom, or Model
+Comparison. In Model Comparison, an analysis used on either side is aligned by
+station and verification target. The forecast's leads are used for grouping.
+
+Hourly URMA references require the exact station and valid time. URMA MaxT uses
+the 12Z to next-day 06Z UTC window and MinT uses the 00Z to 18Z UTC window.
+Both are derived from 18 hourly samples, with the endpoint excluded. The app
+uses the stored window start date for matching, and checks the bounds when both
+products provide them. MaxT archives are partitioned by endpoint month, so a
+window beginning on the last day of a month may be loaded from the next
+monthly file. URMA values are gridded analyses sampled at station locations.
+For the archive schema and analysis derivation, see
+[URMA surface archives](https://github.com/david-levin11/alaska_verification/blob/main/URMA_SURFACE.md).
+
 ## Matching and interpreting comparisons
 
 Verification Overview, Selected-Site Verification, Storm Specific Zoom, and Model Comparison

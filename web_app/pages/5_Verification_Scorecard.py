@@ -70,7 +70,7 @@ operators = ['>=', '>', '<=', '<']
 operator = ui.sidebar.selectbox('Event direction', operators,
                                 index=operators.index(cfg.get('threshold_operator', '>=')),
                                 key=f'operator_{element}')
-minutes = (0 if get_pairing_method(element) == 'date' else
+minutes = (0 if obs == 'urma' or get_pairing_method(element) == 'date' else
            ui.sidebar.number_input('Observation tolerance (minutes)', 0, 180, 60, step=5))
 percentile = '50'
 if any(is_probabilistic(model, element) for model in models):

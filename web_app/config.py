@@ -111,10 +111,7 @@ AVAILABLE_ELEMENTS_BY_MODEL = {
         "rh",
         "minrh",
     ],
-    "urma": [
-        "wind",
-        "gust",
-    ],
+    "urma": ["wind", "gust", "temp2m", "rh", "maxt", "mint"],
 }
 
 
@@ -371,7 +368,7 @@ ELEMENT_CONFIG = {
     "rh": {
         "label": "Relative Humidity",
         "units": "%",
-        "available_obs_sources": ["obs"],
+        "available_obs_sources": ["obs", "urma"],
         "obs_time_column": "valid_time",
         "model_value_candidates": ["rh"],
         "obs_value_candidates": ["rh", "relative_humidity"],
@@ -405,7 +402,7 @@ ELEMENT_CONFIG = {
     "temp2m": {
         "label": "2-Meter Temperature",
         "units": "°F",
-        "available_obs_sources": ["obs"],
+        "available_obs_sources": ["obs", "urma"],
         "obs_time_column": "valid_time",
         "model_value_candidates": ["temp_2m_f"],
         "obs_value_candidates": ["temp_2m_f"],
@@ -421,7 +418,7 @@ ELEMENT_CONFIG = {
     "maxt": {
         "label": "Maximum Temperature",
         "units": "F",
-        "available_obs_sources": ["obs"],
+        "available_obs_sources": ["obs", "urma"],
         "obs_time_column": "window_end",
         "obs_filter_time_column": "date",
         "pairing_method": "date",
@@ -447,7 +444,7 @@ ELEMENT_CONFIG = {
         "label": "Minimum Temperature",
         "threshold_operator": "<=",
         "units": "F",
-        "available_obs_sources": ["obs"],
+        "available_obs_sources": ["obs", "urma"],
         "obs_time_column": "window_end",
         "obs_filter_time_column": "date",
         "pairing_method": "date",
@@ -470,8 +467,9 @@ ELEMENT_CONFIG = {
     },
 }
 
-def get_available_obs_sources(element: str) -> list[str]:
-    return ELEMENT_CONFIG[element].get("available_obs_sources", ["obs"])
+def get_available_obs_sources(element: str, *models: str) -> list[str]:
+    sources = ELEMENT_CONFIG[element].get("available_obs_sources", ["obs"])
+    return [source for source in sources if source != "urma" or "urma" not in models]
 
 def get_pairing_method(element: str) -> str:
     return ELEMENT_CONFIG[element].get("pairing_method", "time")

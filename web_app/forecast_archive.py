@@ -41,6 +41,8 @@ def register_forecast_archive(connection, files, model, element):
         connection.sql(f"SELECT * FROM raw_forecast_archive WHERE member_id = '{member.member_id}'"
                        ).create_view(archive, replace=True)
     source = f'SELECT * FROM {archive}'
+    if model == 'urma' and element in {'maxt', 'mint'} and 'coverage_ok' in columns:
+        source += ' WHERE coverage_ok IS TRUE'
     if model=='refs':
         required=['ensemble_init_time','ensemble_forecast_hour','value_column','n_expected','n_available','complete']
         missing=[c for c in required if c not in columns]

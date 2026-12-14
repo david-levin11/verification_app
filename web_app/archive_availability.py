@@ -79,7 +79,9 @@ def coverage(root, model, element, refs_root=None):
                     result.issues.append(f'{path.name} does not contain {cfg["label"].lower()} values'+
                                          (f' (contains {", ".join(fields)})' if fields else '')+'.')
                     continue
-                timecol=get_obs_filter_time_column(element) if obs else get_model_pair_date_column(element) if get_pairing_method(element)=='date' else 'valid_time'
+                timecol = get_obs_filter_time_column(element) if obs else (
+                    get_model_pair_date_column(element) if get_pairing_method(element) == 'date' else 'valid_time'
+                )
                 if timecol not in names:
                     result.issues.append(f'{path.name} is missing its verification dates.');continue
                 if timecol in stats:
@@ -90,6 +92,8 @@ def coverage(root, model, element, refs_root=None):
                 else:
                     period=pd.Period(month.replace('_','-'),freq='M')
                     low,high=period.start_time,period.end_time
+                    if model == 'urma' and element == 'maxt':
+                        low -= pd.Timedelta(days=1)
                     result.unknown=True
                 by_month[month]=(low.normalize(),high.normalize())
                 init=stats.get('ensemble_init_time' if model=='refs' else 'init_time')

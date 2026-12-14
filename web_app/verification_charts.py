@@ -45,15 +45,15 @@ def score_groups(cases, source, coordinate, element, threshold, operator, metric
 
 
 def render_time_scores(cases, element, threshold, operator, labels, ui, downloads,
-                       *, metric=None, probability_a=False, probability_b=False):
+                       *, metric=None, probability_a=False, probability_b=False, lead_side="a"):
     st.subheader('Scores by forecast lead and UTC valid hour')
     comparison = len(labels) == 2
     if metric is None:
         metric = ui.selectbox('Verification statistic', POINT_METRICS,
                               format_func=METRIC_LABELS.__getitem__, key='time_score_metric')
     if comparison:
-        st.caption('Both models use the same matched cases in each group. Groups use Model A’s '
-                   'forecast lead and valid hour. Model B’s actual lead can differ.')
+        st.caption(f'Both models use the same matched cases in each group. Groups use Model {lead_side.upper()}’s '
+                   'forecast lead and valid hour.')
     else:
         st.caption('Scores pool all matched cases within each exact forecast lead or UTC '
                    'forecast valid hour. Each download includes the number of pairs per group.')
@@ -64,7 +64,7 @@ def render_time_scores(cases, element, threshold, operator, labels, ui, download
         metric_label += f' ({units})'
     if metric in {'pod', 'far', 'csi', 'frequency_bias', 'brier_score', 'reliability_error'}:
         st.caption(f'Event threshold is {operator} {threshold:g} {units}.')
-    prefix = 'a_' if comparison else ''
+    prefix = f'{lead_side}_' if comparison else ''
     axes = (
         (prefix + 'forecast_hour', 'forecast_lead_hours', 'Forecast lead (hours)', 'Scores by forecast lead'),
         (prefix + 'valid_time', 'valid_hour_utc', 'Forecast valid hour (UTC)', 'Scores by UTC valid hour'),

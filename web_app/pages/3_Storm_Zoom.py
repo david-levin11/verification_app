@@ -66,7 +66,6 @@ element = ui.sidebar.selectbox('Element', available_elements, format_func=elemen
 cfg = get_element_config(element).copy()
 daily = element in ['maxt','mint']
 if daily:cfg['units']='°F'
-obs = ui.sidebar.selectbox('Verification Source', get_available_obs_sources(element))
 probabilistic = is_probabilistic(model, element)
 compare_enabled = not by_valid_time and ui.sidebar.checkbox('Compare another model',key='storm_compare_enabled')
 percentile = (ui.sidebar.selectbox('Verification Percentile', PERCENTILES,
@@ -74,15 +73,19 @@ percentile = (ui.sidebar.selectbox('Verification Percentile', PERCENTILES,
               if probabilistic else None)
 model_b=None;percentile_b=None;offset_hours=0.;reference_hours=1.
 if compare_enabled:
-    models_b=[m for m in MODELS if element in get_available_elements(m)]
+    models_b=[m for m in MODELS if element in get_available_elements(m) and not m == model == 'urma']
     default_b='ndfd' if model!='ndfd' and 'ndfd' in models_b else 'nbmqmd' if 'nbmqmd' in models_b else models_b[0]
     model_b=ui.sidebar.selectbox('Comparison model (B)',models_b,index=models_b.index(default_b),key='storm_model_b', format_func=model_option_label)
     if is_probabilistic(model_b,element):
         percentile_b=ui.sidebar.selectbox('B verification percentile',PERCENTILES,
             index=PERCENTILES.index('50'),key=f'storm_percentile_b_{element}')
-    offset_hours=ui.sidebar.number_input('B initialization offset (hours)',value=0.,step=1.,key='storm_offset_hours')
-    reference_hours=ui.sidebar.number_input('Reference-time tolerance (hours)',min_value=0.,value=1.,step=.25,key='storm_reference_hours')
-    st.sidebar.caption('B initialization = A initialization + offset. A negative offset uses an earlier B run. One nearest available B run is selected within tolerance. Scores use shared targets and the same matched observation.')
+    if model_b == 'urma':
+        st.sidebar.caption('URMA is matched at each shared forecast target.')
+    else:
+        offset_hours=ui.sidebar.number_input('B initialization offset (hours)',value=0.,step=1.,key='storm_offset_hours')
+        reference_hours=ui.sidebar.number_input('Reference-time tolerance (hours)',min_value=0.,value=1.,step=.25,key='storm_reference_hours')
+        st.sidebar.caption('B initialization = A initialization + offset. A negative offset uses an earlier B run. One nearest available B run is selected within tolerance. Scores use shared targets and the same matched observation.')
+obs = ui.sidebar.selectbox('Verification Source', get_available_obs_sources(element, model, model_b))
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model,model_b])
 if model in REFS_MEMBERS or model_b in REFS_MEMBERS:
     st.caption(MEMBER_TIMING_CAPTION)
@@ -94,6 +97,9 @@ operator = ui.sidebar.selectbox('Event direction', operators,
 if daily:
     minutes=0
     st.sidebar.caption('Daily temperature observations match the forecast date. Reporting-time tolerance does not apply; the observed measurement windows appear in the results.')
+elif obs == 'urma':
+    minutes = 0
+    st.sidebar.caption('URMA matches the exact valid time at each site.')
 else:
     minutes = ui.sidebar.number_input('Observation tolerance (minutes)',0,180,60,step=5,key='storm_obs_minutes')
     if cfg.get('window_statistic')=='minimum':
@@ -275,8 +281,11 @@ if comparing:
     st.subheader(f'{label_a} versus {label_b}')
     diagnostics=result.get('comparison_diagnostics',{})
     selected_b=diagnostics.get('selected_b_init')
-    st.caption(f'A initialized {result["init"]} UTC; B initialized {selected_b if selected_b is not None else "unavailable"}. '
-               f'Requested B offset {saved["offset_hours"]:+g} h; reference tolerance ±{saved["reference_hours"]:g} h. All run times are UTC.')
+    if saved['model_b'] == 'urma':
+        st.caption('URMA analyses are matched at each forecast target.')
+    else:
+        st.caption(f'A reference {result["init"]} UTC. B initialized {selected_b if selected_b is not None else "unavailable"} UTC. '
+                   f'Requested B offset {saved["offset_hours"]:+g} h, tolerance ±{saved["reference_hours"]:g} h.')
     for message in result.get('comparison_warnings',[]):downloads.issue(message)
     cols=st.columns(3)
     cols[0].metric('Shared matched cases',len(shared))
@@ -292,9 +301,15 @@ if comparing:
                      hide_index=True,use_container_width=True, name='Storm comparison scores')
         downloads.file('Download shared storm cases (CSV)',shared.to_csv(index=False),
             file_name=f'storm_comparison_{saved["model"]}_{saved["model_b"]}_{saved["element"]}.csv',mime='text/csv')
-matching_label='matched by forecast date' if daily else f'observation tolerance ±{saved["minutes"]} min'
-st.caption(f"{model_label(saved['model'])} {cfg['label']} — initialized {result['init']} UTC. "
-           f"Event: {saved['operator']} {saved['threshold']:g} {cfg['units']}; {matching_label}.")
+if daily:
+    matching_label = 'matched by window start date'
+elif saved['obs'] == 'urma':
+    matching_label = 'matched to exact URMA valid times'
+else:
+    matching_label = f'observation tolerance ±{saved["minutes"]} min'
+reference_label = 'analysis at' if saved['model'] == 'urma' else 'initialized'
+st.caption(f"{model_label(saved['model'])} {cfg['label']} · {reference_label} {result['init']} UTC. "
+           f"Event {saved['operator']} {saved['threshold']:g} {cfg['units']}, {matching_label}.")
 left,right=ui.columns(2)
 valid_times=[pd.Timestamp(t) for t in cases.target_time.drop_duplicates().sort_values()]
 valid=left.selectbox('Snapshot forecast date' if daily else 'Snapshot valid time',valid_times,key=f'storm_valid_{result["generation"]}',

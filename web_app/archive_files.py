@@ -54,6 +54,11 @@ def forecast_archive_lookback(root,model,element,start,end,refs_root=None):
     return max(0.,maximum)
 
 
+def reference_archive_end(source, element, end):
+    """URMA MaxT partitions by endpoint, one day after the verification date."""
+    return end + pd.Timedelta(days=1) if source == 'urma' and element == 'maxt' else end
+
+
 def resolve_archive_paths(root, model, element, start, end, observation=False,refs_root=None):
     """Choose one source per month; a valid dedicated gust file takes priority.
 

@@ -122,8 +122,9 @@ percentiles are labeled separately and do not produce an event percentile
 rank. For QPF products, the selected fixed snow-to-liquid ratio applies
 to the entire liquid accumulation and assumes all precipitation falls as snow.
 
-Reports use a fixed archived station for all runs. LSRs match by coordinates,
-within the selected radius. The report preview and match CSV show row exclusions,
+Reports use a fixed archived station for all runs. When multiple products are
+selected, only stations with a usable forecast from every selected product are
+eligible. LSRs match by coordinates within the selected radius. The report preview and match CSV show row exclusions,
 unmatched reports, distances, and reports sharing a forecast location. Trends
 show bias, MAE, or RMSE by forecast lead. Shared samples use the same report rows
 across all runs with pairs. Run detail includes the signed error map and actual

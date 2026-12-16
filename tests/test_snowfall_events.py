@@ -73,14 +73,46 @@ Too far,62,145,0,LSR,2026-11-30T00:00Z,2026-12-01T00:00Z
     assert dates[-1] == end
     metadata = pd.DataFrame(dict(station_id=['A', 'B'], latitude=[61, 63], longitude=[-179.99, 160]))
     matched, pairs = match_event_reports(reports, shifted, metadata, 5)
-    assert matched.forecast_station.iloc[:2].tolist() == ['A', 'B']
-    assert pd.isna(matched.forecast_station.iloc[2])
+    assert matched.forecast_station.iloc[0] == 'A'
+    assert matched.forecast_station.iloc[1:].isna().all()
     assert matched.match_distance_km.iloc[0] < 2
     shared, scores = score_event_pairs(pairs, shared=True)
     assert shared.csv_row.unique().tolist() == [2]
     assert scores.reports.tolist() == [1, 1, 1]
     _, all_scores = score_event_pairs(pairs, shared=False)
-    assert sorted(all_scores.reports) == [1, 1, 2]
+    assert sorted(all_scores.reports) == [1, 1, 1]
+
+
+def test_matching_skips_closer_model_specific_station(tmp_path):
+    end = pd.Timestamp('2026-11-19 18:00')
+    init = end - pd.Timedelta(hours=30)
+    write_archive(tmp_path, 'nbm', 'snow24hr', [record('PAAQ', init, end, snow_p50=8)])
+    write_archive(tmp_path, 'ndfd', 'snow6hr', [
+        record(station, init, end-pd.Timedelta(hours=shift), snow6hr=2)
+        for station in ('G8006', 'PAAQ') for shift in (0, 6, 12, 18)
+    ])
+    products = event_products(tmp_path, tmp_path / 'refs')
+    forecasts, notes = load_event_forecasts(tmp_path, tmp_path / 'refs', products, end, 24, pd.Timedelta(0), 10)
+    assert not notes
+    reports, _ = read_event(BytesIO(b'stationname,Lat,Lon,snowfall,ObType\nPalmer,61.57,-149.1,7.5,LSR\n'),
+                            'Palmer.csv')
+    metadata = pd.DataFrame(dict(station_id=['G8006', 'PAAQ'], latitude=[61.56983, 61.5951],
+                                 longitude=[-149.10017, -149.0917]))
+    matched, pairs = match_event_reports(reports, forecasts, metadata, 7, selected_products=products)
+    assert matched.forecast_station.tolist() == ['PAAQ']
+    assert set(pairs['product']) == {'NBM p50 snowfall', 'NDFD snowfall'}
+    assert pairs.forecast_station.tolist() == ['PAAQ', 'PAAQ']
+
+    matched, pairs = match_event_reports(reports, forecasts, metadata, 1, selected_products=products)
+    assert matched.forecast_station.isna().all()
+    assert pairs.empty
+
+    ndfd = forecasts.loc[forecasts.product_source.eq('NDFD snowfall')]
+    matched, _ = match_event_reports(reports, ndfd, metadata, 7)
+    assert matched.forecast_station.tolist() == ['G8006']
+    matched, pairs = match_event_reports(reports, ndfd, metadata, 7, selected_products=products)
+    assert matched.forecast_station.isna().all()
+    assert pairs.empty
 
 
 def test_ndfd_recovers_legacy_run_times_and_respects_explicit_times(tmp_path):

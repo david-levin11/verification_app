@@ -172,7 +172,7 @@ if st.button('Run snowfall verification', type='primary', disabled=not chosen):
         if not forecasts.empty:
             try:
                 metadata = read_station_metadata(paths['metadata_path'])
-                matched, pairs = match_event_reports(valid, forecasts, metadata, radius)
+                matched, pairs = match_event_reports(valid, forecasts, metadata, radius, selected_products=chosen)
             except (ValueError, OSError):
                 logging.getLogger(__name__).exception('Could not load snowfall station metadata or match reports')
                 notes.append('Could not match reports. Check the configured station metadata and its coordinates.')
@@ -189,17 +189,22 @@ for note in notes:
 if not matched.empty:
     downloads.add(matched, 'Report matches')
     n_matched = matched.forecast_station.notna().sum()
-    st.write(f'{n_matched:,} of {len(matched):,} selected reports matched an archived point within {radius:g} km.')
+    location = 'a forecast point shared by all selected products' if len(chosen) > 1 else 'an archived forecast point'
+    st.write(f'{n_matched:,} of {len(matched):,} selected reports matched {location} within {radius:g} km.')
     collisions = matched.reports_at_point.gt(1).sum() if 'reports_at_point' in matched else 0
     if collisions:
         st.caption(f'{collisions:,} reports share an archived location. Review Report matches or exclude rows in the preview.')
 if pairs.empty:
-    st.warning('No forecast and observation pairs were found for these settings.')
+    if len(chosen) > 1:
+        st.warning('No reports matched a forecast point within the radius with data from every selected product.')
+    else:
+        st.warning('No forecast and observation pairs were found for these settings.')
     event_map(matched if not matched.empty else valid, pairs)
     downloads.stop()
 
 st.subheader('Forecast trends')
-st.caption('Trends include runs with at least one matched report.')
+st.caption('Each report uses the same forecast location for every selected product. '
+           'Trends include runs with at least one matched report.')
 sample = st.radio('Reports used for scores', ['Shared across all runs', 'All available per run'], horizontal=True)
 scored, scores = score_event_pairs(pairs, shared=sample == 'Shared across all runs')
 if scores.empty:

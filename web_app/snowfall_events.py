@@ -262,6 +262,7 @@ def load_event_forecasts(root, refs_root, products, endpoint, duration, toleranc
         totals['actual_lead_hours'] = (totals.forecast_end - totals.init_time).dt.total_seconds() / 3600
         model_name, field = product.rsplit(' ', 1)
         label = f'{model_name} p{percentile} {field}' if quantile else product
+        totals['product_source'] = product
         totals['product'] = f'{label} × {ratio:g}:1' if derived else label
         forecasts.append(totals.drop(columns=['amount', 'distance_in_time'], errors='ignore'))
     return (pd.concat(forecasts, ignore_index=True) if forecasts else pd.DataFrame()), notes
@@ -290,8 +291,8 @@ def _xyz(latitude, longitude):
     return np.column_stack([np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon), np.sin(lat)])
 
 
-def match_event_reports(reports, forecasts, metadata, radius_km):
-    """Assign one fixed archive location per report before any scores are computed."""
+def match_event_reports(reports, forecasts, metadata, radius_km, *, selected_products=None):
+    """Assign one station per report from the locations usable by every selected product."""
     lat = next((c for c in ('latitude', 'lat', 'Lat') if c in metadata), None)
     lon = next((c for c in ('longitude', 'lon', 'Lon') if c in metadata), None)
     if lat is None or lon is None or 'station_id' not in metadata:
@@ -308,11 +309,16 @@ def match_event_reports(reports, forecasts, metadata, radius_km):
                                  station_id=forecasts.station_id.replace(crosswalk))
     forecasts = forecasts.assign(canonical=forecasts.station_id.eq(forecasts.archive_station_id))
     forecasts = forecasts.sort_values('canonical', ascending=False, kind='stable').drop_duplicates(RUN + ['station_id'])
-    meta = meta.loc[meta.station_id.isin(forecasts.station_id)].sort_values('station_id').reset_index(drop=True)
+    required = set(forecasts.product_source if selected_products is None else selected_products)
+    product_counts = (forecasts.loc[forecasts.product_source.isin(required)]
+                      .groupby('station_id').product_source.nunique())
+    common_stations = product_counts.index[product_counts.eq(len(required))]
+    meta = meta.loc[meta.station_id.isin(common_stations)].sort_values('station_id').reset_index(drop=True)
     match = reports.copy()
     match['forecast_station'] = None
     match['match_distance_km'] = np.nan
-    match['match_method'] = 'Unmatched'
+    match['match_method'] = ('No shared archived point' if meta.empty
+                             else 'No shared archived point within radius') if len(required) > 1 else 'Unmatched'
     if meta.empty or match.empty:
         return match, pd.DataFrame()
     report_xyz = _xyz(match.latitude, match.longitude)

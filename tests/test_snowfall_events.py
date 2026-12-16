@@ -6,8 +6,9 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'web_app'))
-from snowfall_events import (ALL_SNOW, event_products, load_event_forecasts, match_event_reports,
-                             read_event, score_event_pairs)
+from refs_members import REFS_MEMBERS
+from snowfall_events import (ALL_SNOW, INTERVAL_SUM, MEMBER_TOTALS, describe_spread, event_products,
+                             load_event_forecasts, match_event_reports, read_event, score_event_pairs)
 
 
 def write_archive(root, model, element, records, month='2026_11'):
@@ -126,12 +127,50 @@ def test_old_cumulative_snow_uses_exact_endpoints(tmp_path):
     assert forecasts.forecast_in.tolist() == [4]
 
 
+def test_refs_quantiles_use_complete_member_totals_and_mark_interval_sums(tmp_path):
+    end = pd.Timestamp('2026-11-19 18:00')
+    cycle = end - pd.Timedelta(hours=30)
+    refs_root = tmp_path / 'derived'
+    write_archive(refs_root.parent, refs_root.name, 'snow6hr', [
+        dict(station_id=station, ensemble_init_time=cycle, valid_time=end - pd.Timedelta(hours=shift),
+             ensemble_forecast_hour=30-shift, value_column='snow_6h', n_expected=14, n_available=14,
+             complete=True, p10=0., p50=1., p90=2.)
+        for station in ('A', 'B') for shift in (0, 6, 12, 18)
+    ])
+    # Every member reverses its high/low interval values, so their event totals
+    # agree even though the per-interval percentile spread is wide.
+    by_source = {}
+    for member in REFS_MEMBERS.values():
+        init = cycle - pd.Timedelta(hours=member.lag_hours)
+        for station in ('A', 'B'):
+            for index, shift in enumerate((0, 6, 12, 18)):
+                if station == 'B' and member.source == 'hrrr' and member.lag_hours == 6 and shift == 6:
+                    continue
+                value = float((index + int(member.member_id.endswith('003'))) % 2) * 2
+                by_source.setdefault(member.source, []).append(
+                    record(station, init, end - pd.Timedelta(hours=shift),
+                           member_id=member.member_id, snow_6h=value))
+    for source, records in by_source.items():
+        write_archive(tmp_path, source, 'snow6hr', records)
+    products = {'REFS snowfall': ('refs', ('snow6hr',))}
+    forecasts, notes = load_event_forecasts(tmp_path, refs_root, products, end, 24, pd.Timedelta(0), 10, '90')
+    assert not notes
+    forecasts = forecasts.sort_values('station_id')
+    assert forecasts.amount_method.tolist() == [MEMBER_TOTALS, INTERVAL_SUM]
+    assert forecasts.member_count.iloc[0] == 14
+    assert forecasts.forecast_in.tolist() == [4, 8]
+    spread = describe_spread(forecasts.assign(observed_in=[4, 7]))
+    assert spread.spread_position.tolist() == ['p5–p95 (tied)', 'Within summed p10–p90 amounts']
+    assert spread.rank_low.iloc[0] == 5
+    assert pd.isna(spread.observed_percentile.iloc[1])
+
+
 def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path):
     from streamlit.testing.v1 import AppTest
 
     end = pd.Timestamp('2026-11-19 18:00')
     init = end - pd.Timedelta(hours=30)
-    write_archive(tmp_path, 'nbm', 'snow24hr', [record('A', init, end, snow_p50=8)])
+    write_archive(tmp_path, 'nbm', 'snow24hr', [record('A', init, end, snow_p10=4, snow_p50=8, snow_p90=12)])
     events = tmp_path / 'events'
     events.mkdir()
     (events / 'Anchorage_Snowfall_Valid_202611181800_202611191800.csv').write_text(
@@ -145,11 +184,15 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path):
     app.run()
     app.switch_page('pages/6_Snowfall_Verification.py').run()
     assert not app.exception
+    next(box for box in app.selectbox if box.label == 'Forecast percentile for scores').set_value('90').run()
     run = next(button for button in app.button if button.label == 'Run snowfall verification')
     run.click().run()
     assert not app.exception
     assert any(item.value == 'Forecast trends' for item in app.subheader)
     scores = next(item.value for item in app.dataframe if 'bias_in' in item.value.columns)
-    assert scores.bias_in.tolist() == [1]
+    assert scores.bias_in.tolist() == [5]
+    spread = next(item.value for item in app.dataframe if 'spread_position' in item.value.columns)
+    assert spread.spread_position.tolist() == ['p40.0 (interpolated)']
+    assert any(item.value == 'Forecast spread by lead time' for item in app.subheader)
     assert scores.actual_lead_hours.tolist() == [30]
     assert app.get('component_instance')

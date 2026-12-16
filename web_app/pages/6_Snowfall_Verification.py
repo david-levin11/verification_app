@@ -15,10 +15,12 @@ from archive_paths import configured_paths
 from chart_downloads import figure_png, render_chart
 from color_scales import color_mapping, render_colorbar
 from comparison_plots import station_map_view
+from config import PERCENTILES
 from data_downloads import DataDownloads
 from feedback_form import show_feedback
-from snowfall_events import (ALL_SNOW, DURATIONS, RUN, event_products, load_event_forecasts,
-                             match_event_reports, read_event, score_event_pairs)
+from snowfall_events import (ALL_SNOW, DURATIONS, INTERVAL_SUM, QUANTILES, RUN, describe_spread,
+                             event_products, has_percentiles, load_event_forecasts, match_event_reports,
+                             read_event, score_event_pairs)
 from station_map import _station_map
 from station_metadata import read_station_metadata
 from storm_visuals import map_colorbar, map_colormap
@@ -142,25 +144,30 @@ products = event_products(paths['archive_root'], paths['refs_root'])
 if not products:
     st.warning('No archived snowfall or QPF fields were found.')
     st.stop()
-defaults = [name for name in products if name in ('NDFD snowfall', 'NBM p50 snowfall')]
+defaults = [name for name in products if name in ('NDFD snowfall', 'NBM snowfall')]
 chosen = st.multiselect('Forecast products', list(products), default=defaults or [next(iter(products))])
 derived = any(products[name][1][0].startswith('precip') for name in chosen)
 ratio = st.number_input('Snow-to-liquid ratio (snow per 1 inch liquid)', min_value=0.1, value=10.0,
                         step=1.0) if derived else 10.0
 if derived:
     st.caption(f'QPF × {ratio:g}:1 · {ALL_SNOW}.')
-if any(' p50' in name for name in chosen):
-    st.caption('For percentile products, the page uses p50. Longer totals built from intervals sum interval medians.')
+quantile_products = any(any(has_percentiles(model, element) for element in elements)
+                        for model, elements in (products[name] for name in chosen))
+percentile = '50'
+if quantile_products:
+    percentile = st.selectbox('Forecast percentile for scores', PERCENTILES, index=PERCENTILES.index('50'),
+                              format_func=lambda level: f'p{level}')
+    st.caption('The selected percentile drives the scores and error map. Run detail shows the available spread.')
 if valid.empty:
     st.warning('Select at least one usable snowfall report.')
     st.stop()
 
-params = (event_key, event_start, event_end, duration, tolerance, radius, tuple(chosen), ratio, tuple(excluded))
+params = (event_key, event_start, event_end, duration, tolerance, radius, tuple(chosen), ratio, percentile, tuple(excluded))
 if st.button('Run snowfall verification', type='primary', disabled=not chosen):
     with st.spinner('Reading forecast windows and matching reports…'):
         forecasts, notes = load_event_forecasts(paths['archive_root'], paths['refs_root'],
                                                 {name: products[name] for name in chosen}, event_end,
-                                                duration, pd.Timedelta(minutes=tolerance), ratio)
+                                                duration, pd.Timedelta(minutes=tolerance), ratio, percentile)
         matched, pairs = pd.DataFrame(), pd.DataFrame()
         if not forecasts.empty:
             try:
@@ -235,7 +242,45 @@ if run.assumption:
 event_map(matched, selected, run["product"] if run.assumption else None)
 details = ['csv_row', 'report_name', 'forecast_station', 'match_distance_km',
            'observed_in', 'forecast_in', 'error_in', 'source_element', 'amount_method']
+spread_columns = []
+if selected.forecast_percentile.notna().any():
+    selected = describe_spread(selected)
+    spread_columns = [col for col in QUANTILES.values() if col in selected and selected[col].notna().any()]
+    details = [*details, *spread_columns, 'spread_position']
+    if 'member_count' in selected and selected.member_count.notna().any():
+        details.append('member_count')
+    if selected.amount_method.eq(INTERVAL_SUM).any():
+        st.caption('Summed interval percentiles describe reference amounts. Event percentile ranks are unavailable for these rows.')
 st.dataframe(selected[details], hide_index=True)
+
+if spread_columns:
+    st.subheader('Forecast spread by lead time')
+    reports_by_row = selected.set_index('csv_row').report_name
+    report = st.selectbox('Snowfall report', reports_by_row.index.tolist(),
+                          format_func=lambda row: f'{reports_by_row[row]} (row {row})')
+    history = scored.loc[scored.csv_row.eq(report) & scored['product'].eq(run['product'])]
+    history = describe_spread(history.sort_values('actual_lead_hours'))
+    fig, ax = plt.subplots(figsize=(10, 4), layout='constrained')
+    proxy = history.amount_method.eq(INTERVAL_SUM)
+    for index, (level, col) in enumerate(QUANTILES.items()):
+        if col not in history or history[col].isna().all():
+            continue
+        color = plt.get_cmap('viridis')(0.12 + 0.76*index/(len(QUANTILES)-1))
+        ax.plot(history.actual_lead_hours, history[col].where(~proxy), 'o-', color=color, label=f'p{level}')
+        if proxy.any():
+            ax.scatter(history.actual_lead_hours[proxy], history[col][proxy], marker='x', color=color)
+    ax.axhline(history.observed_in.iloc[0], color='black', linestyle='--', label='Observed')
+    ax.set(xlabel='Forecast projection at accumulation end (hours)', ylabel='Snowfall (in)')
+    title = f'{reports_by_row[report]} · {run["product"]} · {duration} h'
+    if run.assumption:
+        title += '\n' + ALL_SNOW
+    if proxy.any():
+        title += '\n× Sum of interval percentiles'
+    ax.set_title(title, fontsize=10)
+    ax.grid(alpha=0.25)
+    ax.legend(ncol=4)
+    render_chart(fig, 'snowfall-spread-by-lead')
+    downloads.add(history, 'Snowfall spread by lead')
 downloads.add(scores, 'Snowfall run scores')
 downloads.add(scored, 'Scored snowfall pairs')
 downloads.add(selected, 'Selected snowfall run')

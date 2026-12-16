@@ -9,14 +9,22 @@ import pandas as pd
 from scipy.spatial import cKDTree
 
 from archive_files import forecast_archive_lookback, resolve_archive_paths
-from config import MODELS, get_available_elements, get_element_config, get_percentile_columns, is_probabilistic
+from config import MODELS, PERCENTILES, get_available_elements, get_element_config, get_percentile_columns, is_probabilistic
 from forecast_archive import register_forecast_archive
-from refs_members import model_label
+from refs_members import REFS_MEMBERS, model_label
 from station_crosswalk import canonical_station_metadata, station_crosswalk
+from storm_analysis import observed_percentile
 
 DURATIONS = (24, 48, 72)
 ALL_SNOW = 'Assumes all precipitation falls as snow'
 RUN = ['product', 'init_time', 'forecast_start', 'forecast_end']
+QUANTILES = {level: f'p{level}_in' for level in PERCENTILES}
+INTERVAL_SUM = 'Sum of interval percentiles'
+MEMBER_TOTALS = 'Percentiles of complete REFS member totals'
+
+
+def has_percentiles(model, element):
+    return model == 'refs' or is_probabilistic(model, element)
 
 
 def read_event(stream, filename):
@@ -79,8 +87,7 @@ def event_products(root, refs_root):
             elements = [f'{field}{hours}hr' for hours in durations]
             found = tuple(e for e in elements if e in known and any((folder / e).glob('*_archive.parquet')))
             if found:
-                quantile = any(is_probabilistic(model, e) for e in found) or model == 'refs'
-                name = model_label(model) + (' p50' if quantile else '') + (' QPF' if field == 'precip' else ' snowfall')
+                name = model_label(model) + (' QPF' if field == 'precip' else ' snowfall')
                 products[name] = (model, found)
     return products
 
@@ -110,24 +117,26 @@ def read_intervals(root, refs_root, model, element, first, last):
         station = 'station_id' if 'station_id' in columns else 'stid'
         if station not in columns:
             raise ValueError(f'{model} {element} lacks station IDs.')
-        if is_probabilistic(model, element) or model == 'refs':
-            candidates = [get_percentile_columns(element)['50']]
-        elif model in {'hrrr', 'rrfs'} and element == 'snow6hr':
-            candidates = ['verification_snow_6h']
+        if has_percentiles(model, element):
+            values = {QUANTILES[p]: f'"{col}"' for p, col in get_percentile_columns(element).items()
+                      if col in columns}
         else:
             candidates = get_element_config(element)['model_value_candidates']
+            source_model = REFS_MEMBERS[model].source if model in REFS_MEMBERS else model
+            if source_model in {'hrrr', 'rrfs', 'rrfsens'} and element == 'snow6hr':
+                candidates = ['verification_snow_6h']
             if model == 'ndfd' and element == 'snow6hr':
                 candidates = [*candidates, 'snow_6h']
-        candidates = [col for col in candidates if col in columns]
-        if not candidates:
+            candidates = [f'"{col}"' for col in candidates if col in columns]
+            values = {'amount': f'COALESCE({", ".join([*candidates, "NULL"])})'} if candidates else {}
+        if not values:
             raise ValueError(f'{model} {element} lacks its archived snowfall or QPF value.')
-        value = ('COALESCE(' + ', '.join([*(f'"{col}"' for col in candidates), 'NULL']) + ')'
-                 if candidates else 'NULL')
+        select_values = ', '.join(f'{value} AS {name}' for name, value in values.items())
         window_start = 'window_start' if 'window_start' in columns else 'NULL'
         window_end = 'window_end' if 'window_end' in columns else 'NULL'
         rows = con.execute(f'''
             SELECT trim(upper(CAST("{station}" AS VARCHAR))) AS station_id,
-                   {init_time} AS init_time, valid_time, {value} AS amount,
+                   {init_time} AS init_time, valid_time, {select_values},
                    {window_start} AS window_start, {window_end} AS window_end
             FROM forecast_archive WHERE valid_time BETWEEN ? AND ?
             ORDER BY init_time, valid_time, station_id
@@ -138,13 +147,15 @@ def read_intervals(root, refs_root, model, element, first, last):
         rows[col] = pd.to_datetime(rows[col], utc=True, errors='coerce').dt.tz_localize(None)
     keys = ['station_id', 'init_time', 'valid_time']
     rows = rows.dropna(subset=keys).drop_duplicates(keys, keep='last')
-    rows['amount'] = pd.to_numeric(rows.amount, errors='coerce')
+    for name in values:
+        amount = pd.to_numeric(rows[name], errors='coerce').astype(float)
+        rows[name] = amount.where(np.isfinite(amount) & amount.ge(0))
     inferred_start = rows.valid_time - interval
     start_ok = rows.window_start.isna() | rows.window_start.eq(inferred_start)
     end_ok = rows.window_end.isna() | rows.window_end.eq(rows.valid_time)
     usable = (rows.valid_time.ge(first) & inferred_start.ge(rows.init_time) & start_ok & end_ok
-              & np.isfinite(rows.amount) & rows.amount.ge(0))
-    return rows.loc[usable, keys + ['amount']]
+              & rows[list(values)].notna().any(axis=1))
+    return rows.loc[usable, keys + list(values)]
 
 
 def accumulate(rows, duration, interval, endpoint, tolerance):
@@ -153,20 +164,53 @@ def accumulate(rows, duration, interval, endpoint, tolerance):
         return pd.DataFrame()
     end = rows.loc[rows.valid_time.sub(endpoint).abs().le(tolerance)].copy()
     keys = ['station_id', 'init_time', 'valid_time']
+    values = [col for col in rows if col not in keys]
     for shift in range(interval, duration, interval):
-        earlier = rows[keys + ['amount']].rename(columns={'amount': 'earlier'})
-        earlier['valid_time'] += pd.Timedelta(hours=shift)
-        end = end.merge(earlier, on=keys, how='inner', validate='one_to_one')
-        end['amount'] += end.pop('earlier')
-    end = end.rename(columns={'valid_time': 'forecast_end'})
+        earlier = rows.assign(valid_time=rows.valid_time + pd.Timedelta(hours=shift))
+        end = end.merge(earlier, on=keys, how='inner', validate='one_to_one', suffixes=('', '_earlier'))
+        for col in values:
+            end[col] += end.pop(f'{col}_earlier')
+    end = end.loc[end[values].notna().any(axis=1)].rename(columns={'valid_time': 'forecast_end'})
     end['forecast_start'] = end.forecast_end - pd.Timedelta(hours=duration)
     return end
 
 
-def load_event_forecasts(root, refs_root, products, endpoint, duration, tolerance, ratio):
+def refs_member_totals(root, refs_root, element, endpoint, duration, tolerance):
+    """Calculate event quantiles from the same complete member cohort at every subperiod."""
+    first = endpoint - pd.Timedelta(hours=duration) - tolerance
+    last = endpoint + tolerance
+    totals = []
+    for key in REFS_MEMBERS:
+        try:
+            rows = read_intervals(root, refs_root, key, element, first, last)
+        except (ValueError, OSError, duckdb.Error):
+            logging.getLogger(__name__).exception('Could not read %s %s for REFS event verification', key, element)
+            continue
+        member = accumulate(rows, duration, 6, endpoint, tolerance)
+        if not member.empty:
+            totals.append(member)
+    if not totals:
+        return pd.DataFrame()
+    members = pd.concat(totals, ignore_index=True)
+    lead = (members.forecast_end - members.init_time).dt.total_seconds() / 3600
+    expected = sum(lead.le(member.max_source_lead - member.lag_hours).astype(int) for member in REFS_MEMBERS.values())
+    keys = ['station_id', 'init_time', 'forecast_start', 'forecast_end']
+    actual = members.groupby(keys).amount.transform('size')
+    complete = members.loc[actual.eq(expected) & expected.gt(1)]
+    if complete.empty:
+        return pd.DataFrame()
+    grouped = complete.groupby(keys).amount
+    quantiles = grouped.quantile([int(p)/100 for p in PERCENTILES]).unstack()
+    quantiles.columns = list(QUANTILES.values())
+    return quantiles.assign(member_count=grouped.size()).reset_index()
+
+
+def load_event_forecasts(root, refs_root, products, endpoint, duration, tolerance, ratio, percentile='50'):
     forecasts, notes = [], []
     for product, (model, elements) in products.items():
         windows = []
+        quantile = any(has_percentiles(model, e) for e in elements)
+        value_column = QUANTILES[percentile] if quantile else 'amount'
         for element in sorted(elements, key=lambda e: get_element_config(e)['accum_hours'], reverse=True):
             hours = get_element_config(element)['accum_hours']
             if duration % hours:
@@ -180,9 +224,19 @@ def load_event_forecasts(root, refs_root, products, endpoint, duration, toleranc
                 continue
             totals = accumulate(rows, duration, hours, endpoint, tolerance)
             if not totals.empty:
-                windows.append(totals.assign(component_hours=hours, source_element=element))
+                method = ('Archived accumulation' if hours == duration else
+                          INTERVAL_SUM if quantile else 'Sum of archived intervals')
+                windows.append(totals.assign(component_hours=hours, source_element=element, amount_method=method))
+        if model == 'refs' and 6 < duration <= 60 and duration % 6 == 0:
+            member_totals = refs_member_totals(root, refs_root, elements[0], endpoint, duration, tolerance)
+            if not member_totals.empty:
+                windows.insert(0, member_totals.assign(component_hours=6, source_element=elements[0],
+                                                       amount_method=MEMBER_TOTALS))
+        windows = [window.dropna(subset=[value_column]) for window in windows if value_column in window]
+        windows = [window for window in windows if not window.empty]
         if not windows:
-            notes.append(f'{product}: no complete {duration}-hour forecasts inside the selected tolerance.')
+            selection = f' p{percentile}' if quantile else ''
+            notes.append(f'{product}{selection}: no complete {duration}-hour forecasts inside the selected tolerance.')
             continue
         totals = pd.concat(windows, ignore_index=True)
         # Prefer native or longer constituents if they provide the same run/window/location.
@@ -195,21 +249,40 @@ def load_event_forecasts(root, refs_root, products, endpoint, duration, toleranc
         endpoints = totals.sort_values(['distance_in_time', 'forecast_end']).drop_duplicates('init_time')
         totals = totals.merge(endpoints[['init_time', 'forecast_end']], on=['init_time', 'forecast_end'])
         derived = elements[0].startswith('precip')
-        totals['forecast_in'] = totals.amount * (ratio if derived else 1)
-        totals['qpf_in'] = totals.amount if derived else np.nan
+        totals['forecast_in'] = totals[value_column] * (ratio if derived else 1)
+        totals['qpf_in'] = totals[value_column] if derived else np.nan
+        if derived and quantile:
+            for col in QUANTILES.values():
+                if col in totals:
+                    totals[col] *= ratio
+        totals['forecast_percentile'] = percentile if quantile else None
         totals['snow_ratio'] = ratio if derived else np.nan
         totals['assumption'] = ALL_SNOW if derived else ''
-        totals['amount_method'] = np.where(
-            totals.component_hours.eq(duration), 'Archived accumulation',
-            'Sum of archived intervals')
-        if ' p50' in product:
-            totals['amount_method'] = totals.amount_method.str.replace(
-                'archived intervals', 'archived interval medians', regex=False)
         totals['lead_hours'] = (endpoint - totals.init_time).dt.total_seconds() / 3600
         totals['actual_lead_hours'] = (totals.forecast_end - totals.init_time).dt.total_seconds() / 3600
-        totals['product'] = f'{product} × {ratio:g}:1' if derived else product
-        forecasts.append(totals.drop(columns=['amount', 'distance_in_time']))
+        model_name, field = product.rsplit(' ', 1)
+        label = f'{model_name} p{percentile} {field}' if quantile else product
+        totals['product'] = f'{label} × {ratio:g}:1' if derived else label
+        forecasts.append(totals.drop(columns=['amount', 'distance_in_time'], errors='ignore'))
     return (pd.concat(forecasts, ignore_index=True) if forecasts else pd.DataFrame()), notes
+
+
+def describe_spread(cases):
+    """Keep rank and position separate when only interval-percentile sums are available."""
+    quantiles = cases.reindex(columns=list(QUANTILES.values()))
+    positions = []
+    for values, observed, method in zip(quantiles.to_numpy(dtype=float), cases.observed_in, cases.amount_method):
+        rank, low, high, label = observed_percentile(values, PERCENTILES, observed)
+        if method == INTERVAL_SUM and np.isfinite(rank):
+            levels = np.array(PERCENTILES)[np.isfinite(values)]
+            lower, upper = values[np.isfinite(values)][[0, -1]]
+            relative = 'Below' if observed < lower else 'Above' if observed > upper else 'Within'
+            label = f'{relative} summed p{levels[0]}–p{levels[-1]} amounts'
+            rank = low = high = np.nan
+        positions.append((rank, low, high, label))
+    diagnostics = pd.DataFrame(positions, index=cases.index,
+                               columns=['observed_percentile', 'rank_low', 'rank_high', 'spread_position'])
+    return pd.concat([cases, diagnostics], axis=1)
 
 
 def _xyz(latitude, longitude):

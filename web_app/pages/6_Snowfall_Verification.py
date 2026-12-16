@@ -1,5 +1,5 @@
 """Verify curated event snowfall against archived point forecasts."""
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -100,11 +100,11 @@ first, last = dates or (None, None)
 start_col, end_col = st.columns(2)
 start_day = start_col.date_input('Observed event start date (UTC)', first.date() if first else None,
                                  key=f'start_day_{event_key}')
-start_time = start_col.time_input('Start time (UTC)', first.time() if first else time(), step=60,
+start_time = start_col.time_input('Start time (UTC)', first.time() if first else time(), step=timedelta(hours=1),
                                   key=f'start_time_{event_key}')
 end_day = end_col.date_input('Observed event end date (UTC)', last.date() if last else None,
                              key=f'end_day_{event_key}')
-end_time = end_col.time_input('End time (UTC)', last.time() if last else time(), step=60,
+end_time = end_col.time_input('End time (UTC)', last.time() if last else time(), step=timedelta(hours=1),
                               key=f'end_time_{event_key}')
 
 valid = reports.loc[reports.issue.eq('')]

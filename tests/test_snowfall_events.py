@@ -1,3 +1,4 @@
+from datetime import time
 from io import BytesIO
 from pathlib import Path
 import sys
@@ -205,7 +206,7 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path):
     write_archive(tmp_path, 'nbm', 'snow24hr', [record('A', init, end, snow_p10=4, snow_p50=8, snow_p90=12)])
     events = tmp_path / 'events'
     events.mkdir()
-    (events / 'Anchorage_Snowfall_Valid_202611181800_202611191800.csv').write_text(
+    (events / 'Anchorage_Snowfall_Valid_202611181730_202611191800.csv').write_text(
         'stationname,Lat,Lon,snowfall,ObType\nAnchorage report,61.0,-149.0,7,LSR\n')
     metadata = tmp_path / 'stations.csv'
     metadata.write_text('station_id,latitude,longitude\nA,61,-149\n')
@@ -216,6 +217,10 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path):
     app.run()
     app.switch_page('pages/6_Snowfall_Verification.py').run()
     assert not app.exception
+    times = {field.label: field for field in app.time_input}
+    assert times['Start time (UTC)'].proto.step == times['End time (UTC)'].proto.step == 3600
+    assert times['Start time (UTC)'].value == time(17, 30)
+    assert times['End time (UTC)'].value == time(18)
     next(box for box in app.selectbox if box.label == 'Forecast percentile for scores').set_value('90').run()
     run = next(button for button in app.button if button.label == 'Run snowfall verification')
     run.click().run()

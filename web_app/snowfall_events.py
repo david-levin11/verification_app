@@ -98,7 +98,14 @@ def read_intervals(root, refs_root, model, element, first, last):
         con.execute("SET TimeZone = 'UTC'")
         register_forecast_archive(con, files, model, element)
         columns = set(con.table('forecast_archive').columns)
-        if not {'init_time', 'valid_time'}.issubset(columns):
+        init_time = 'init_time' if 'init_time' in columns else None
+        if model == 'ndfd' and 'forecast_hour' in columns:
+            # Operational NDFD interval files store the valid time and lead.
+            lead = 'TRY_CAST(forecast_hour AS DOUBLE)'
+            inferred = (f"CASE WHEN isfinite({lead}) AND {lead} >= 0 "
+                        f"THEN valid_time - {lead} * INTERVAL '1 hour' END")
+            init_time = f'COALESCE({init_time}, {inferred})' if init_time else inferred
+        if 'valid_time' not in columns or init_time is None:
             raise ValueError(f'{model} {element} lacks initialization or valid times.')
         station = 'station_id' if 'station_id' in columns else 'stid'
         if station not in columns:
@@ -119,8 +126,8 @@ def read_intervals(root, refs_root, model, element, first, last):
         window_start = 'window_start' if 'window_start' in columns else 'NULL'
         window_end = 'window_end' if 'window_end' in columns else 'NULL'
         rows = con.execute(f'''
-            SELECT trim(upper(CAST("{station}" AS VARCHAR))) AS station_id, init_time,
-                   valid_time, {value} AS amount,
+            SELECT trim(upper(CAST("{station}" AS VARCHAR))) AS station_id,
+                   {init_time} AS init_time, valid_time, {value} AS amount,
                    {window_start} AS window_start, {window_end} AS window_end
             FROM forecast_archive WHERE valid_time BETWEEN ? AND ?
             ORDER BY init_time, valid_time, station_id

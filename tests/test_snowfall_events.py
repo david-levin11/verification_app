@@ -10,8 +10,8 @@ from snowfall_events import (ALL_SNOW, event_products, load_event_forecasts, mat
                              read_event, score_event_pairs)
 
 
-def write_archive(root, model, element, records):
-    path = root / model / element / '2026_11_archive.parquet'
+def write_archive(root, model, element, records, month='2026_11'):
+    path = root / model / element / f'{month}_archive.parquet'
     path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame.from_records(records).to_parquet(path)
 
@@ -80,6 +80,35 @@ Too far,62,145,0,LSR,2026-11-30T00:00Z,2026-12-01T00:00Z
     assert scores.reports.tolist() == [1, 1, 1]
     _, all_scores = score_event_pairs(pairs, shared=False)
     assert sorted(all_scores.reports) == [1, 1, 2]
+
+
+def test_ndfd_recovers_legacy_run_times_and_respects_explicit_times(tmp_path):
+    end = pd.Timestamp('2026-12-02 00:00')
+    old_init = end - pd.Timedelta(hours=48)
+    new_init = end - pd.Timedelta(hours=24)
+    for element, amount in [('snow6hr', 2), ('precip6hr', 0.2)]:
+        older, newer = [], []
+        for shift in (0, 6, 12, 18):
+            valid = end - pd.Timedelta(hours=shift)
+            legacy = record('A', old_init, valid, **{element: amount})
+            del legacy['init_time']
+            older.append(legacy)
+            explicit = record('A', new_init, valid, **{element: amount * 1.5})
+            explicit['forecast_hour'] += 6
+            newer.append(explicit)
+        write_archive(tmp_path, 'ndfd', element, older)
+        write_archive(tmp_path, 'ndfd', element, newer, '2026_12')
+
+    products = event_products(tmp_path, tmp_path / 'refs')
+    forecasts, notes = load_event_forecasts(tmp_path, tmp_path / 'refs', products, end, 24,
+                                            pd.Timedelta(0), 10)
+    assert not notes
+    assert set(forecasts['product']) == {'NDFD snowfall', 'NDFD QPF × 10:1'}
+    for _, runs in forecasts.groupby('product'):
+        runs = runs.sort_values('init_time')
+        assert runs.init_time.tolist() == [old_init, new_init]
+        assert runs.actual_lead_hours.tolist() == [48, 24]
+        np.testing.assert_allclose(runs.forecast_in, [8, 12])
 
 
 def test_old_cumulative_snow_uses_exact_endpoints(tmp_path):

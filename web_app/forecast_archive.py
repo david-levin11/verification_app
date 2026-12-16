@@ -7,7 +7,7 @@ from config import get_percentile_columns
 from refs_members import REFS_MEMBERS
 
 REFS_VARIABLES = {'wind':'wind_speed_kt', 'gust':'wind_gust_kt', 'rh':'rh', 'precip6hr':'precip_6h',
-                  'temp2m':'temp_2m_f'}
+                  'temp2m':'temp_2m_f', 'snow6hr':'snow_6h'}
 ENSEMBLE_COLUMNS = ['_forecast_model','ensemble_init_time','ensemble_forecast_hour',
     'value_column','n_expected','n_available','complete','ensemble_eligible',
     'statistics_config','probability_operator','require_complete','quantile_method',
@@ -27,7 +27,8 @@ def register_forecast_archive(connection, files, model, element):
     """Normalize before applying date/lead filters, preserving cumulative endpoints."""
     member = REFS_MEMBERS.get(model)
     source_model = member.source if member else model
-    interval_model = element == 'precip6hr' and source_model in {'rrfs', 'rrfsens', 'hrrr'}
+    interval_model = (element in {'precip6hr', 'snow6hr'}
+                      and source_model in {'rrfs', 'rrfsens', 'hrrr'})
     if source_model == 'rrfsens' and not member:
         raise ValueError('Choose one REFS perturbation before reading the RRFS ensemble archive.')
     connection.from_parquet(files, union_by_name=True,filename=interval_model).create_view('raw_forecast_archive', replace=True)
@@ -64,20 +65,23 @@ def register_forecast_archive(connection, files, model, element):
     elif interval_model:
         # Inspect per-file schemas: a union's NULL column cannot tell an old file
         # from a genuinely missing interval in a newer file.
+        stem = 'snow' if element == 'snow6hr' else 'precip'
+        total = f'{stem}_accum'
+        output_column = f'verification_{stem}_6h'
         choices=[]
         cumulative=False
         for path in files:
             schema=pq.read_schema(path).names
-            interval=next((c for c in ['precip_6h','precip_accum_6hr','precip6hr'] if c in schema),None)
-            if interval is None and 'precip_accum' not in schema:
-                raise ValueError(f'{model.upper()} lacks a six-hour precipitation field or cumulative endpoints in {path}')
+            interval=next((c for c in [f'{stem}_6h', f'{stem}_accum_6hr', element] if c in schema),None)
+            if interval is None and total not in schema:
+                raise ValueError(f'{model.upper()} lacks a six-hour {stem} field or cumulative endpoints in {path}')
             cumulative |= interval is None
             literal="'"+str(path).replace("'","''")+"'"
-            value=f'current."{interval}"' if interval else """CASE
-                WHEN current.valid_time-current.init_time = INTERVAL '6 hours' THEN current.precip_accum
+            value=f'current."{interval}"' if interval else f"""CASE
+                WHEN current.valid_time-current.init_time = INTERVAL '6 hours' THEN current.{total}
                 WHEN current.valid_time-current.init_time > INTERVAL '6 hours'
-                     AND previous.precip_accum IS NOT NULL AND current.precip_accum IS NOT NULL
-                THEN greatest(current.precip_accum-previous.precip_accum,0)
+                     AND previous.{total} IS NOT NULL AND current.{total} IS NOT NULL
+                THEN greatest(current.{total}-previous.{total},0)
                 ELSE NULL END"""
             choices.append(f'WHEN current.filename = {literal} THEN {value}')
         value='CASE '+ ' '.join(choices)+' ELSE NULL END'
@@ -86,12 +90,12 @@ def register_forecast_archive(connection, files, model, element):
             source=f"""WITH numbered AS (SELECT *, row_number() OVER () AS _archive_order FROM {archive}),
                 totals AS (SELECT * EXCLUDE (_archive_order) FROM numbered QUALIFY
                     row_number() OVER (PARTITION BY station_id,init_time,valid_time ORDER BY _archive_order DESC)=1)
-                SELECT current.*, {value} AS verification_precip_6h
+                SELECT current.*, {value} AS {output_column}
                 FROM totals current LEFT JOIN totals previous
                 ON current.station_id=previous.station_id AND current.init_time=previous.init_time
                 AND previous.valid_time=current.valid_time-INTERVAL '6 hours' """
         else:
-            source=f'SELECT current.*, {value} AS verification_precip_6h FROM {archive} current'
+            source=f'SELECT current.*, {value} AS {output_column} FROM {archive} current'
     if member:
         if not {'init_time', 'valid_time'}.issubset(columns):
             raise ValueError('REFS member archive lacks source init_time or valid_time')

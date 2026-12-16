@@ -1,0 +1,126 @@
+from io import BytesIO
+from pathlib import Path
+import sys
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'web_app'))
+from snowfall_events import (ALL_SNOW, event_products, load_event_forecasts, match_event_reports,
+                             read_event, score_event_pairs)
+
+
+def write_archive(root, model, element, records):
+    path = root / model / element / '2026_11_archive.parquet'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame.from_records(records).to_parquet(path)
+
+
+def record(station, init, valid, **fields):
+    return dict(station_id=station, init_time=init, valid_time=valid,
+                forecast_hour=(valid-init).total_seconds()/3600, **fields)
+
+
+def test_legacy_curated_reports_preserve_zero_and_leave_window_unknown():
+    reports, dates = read_event(BytesIO(b'''stationname,Lat,Lon,snowfall,ObType,datetime
+Palmer,61,-149,0,LSR,11/20/2026
+offshore,60,-151,,LSR,
+Palmer repeated,61,-149,0,LSR,
+'''), 'SnowfallObs_20261119.csv')
+    assert dates is None
+    assert reports.observed_in.iloc[0] == 0
+    assert reports.issue.tolist() == ['', 'Missing or invalid snowfall', 'Repeated coordinates and snowfall amount']
+    assert reports.datetime.iloc[0] == '11/20/2026'
+
+
+def test_full_event_and_shifted_runs_with_native_snow_and_qpf(tmp_path):
+    end = pd.Timestamp('2026-12-01 00:00')
+    init = end - pd.Timedelta(hours=48)
+    other = init + pd.Timedelta(hours=6)
+    write_archive(tmp_path, 'nbm', 'snow24hr', [
+        record('A', init, end, snow_p50=8),
+        record('A', other, end + pd.Timedelta(hours=1), snow_p50=9),
+        record('B', init, end, snow_p50=2),
+    ])
+    write_archive(tmp_path, 'nbm', 'snow6hr', [
+        record('A', init, end - pd.Timedelta(hours=shift), snow_p50=100) for shift in (0, 6, 12, 18)
+    ])
+    write_archive(tmp_path, 'rrfs', 'precip6hr', [
+        record(station, init, end - pd.Timedelta(hours=shift), precip_6h=.2)
+        for station, shifts in [('A', (0, 6, 12, 18)), ('B', (0, 6, 18))]
+        for shift in shifts
+    ])
+    products = event_products(tmp_path, tmp_path / 'refs')
+    forecasts, notes = load_event_forecasts(tmp_path, tmp_path / 'refs', products, end, 24,
+                                             pd.Timedelta(0), 10)
+    assert not notes
+    assert set(forecasts['product']) == {'NBM p50 snowfall', 'RRFS QPF × 10:1'}
+    derived = forecasts.loc[forecasts.assumption.eq(ALL_SNOW)]
+    assert derived.station_id.tolist() == ['A']
+    assert derived.forecast_in.tolist() == [8]
+    assert forecasts.loc[forecasts.assumption.eq('') & forecasts.station_id.eq('A'), 'forecast_in'].tolist() == [8]
+    shifted, _ = load_event_forecasts(tmp_path, tmp_path / 'refs', products, end, 24,
+                                       pd.Timedelta(hours=1), 10)
+    assert shifted.loc[shifted.init_time.eq(other), 'offset_minutes'].tolist() == [60]
+    assert shifted.loc[shifted.init_time.eq(other), 'actual_lead_hours'].tolist() == [43]
+
+    reports, dates = read_event(BytesIO(b'''stationname,Lat,Lon,snowfall,ObType,event_start_utc,event_end_utc
+Nearby report,61.01,179.99,7,LSR,2026-11-30T00:00Z,2026-12-01T00:00Z
+B,63,160,3,COOP,2026-11-30T00:00Z,2026-12-01T00:00Z
+Too far,62,145,0,LSR,2026-11-30T00:00Z,2026-12-01T00:00Z
+'''), 'sample.csv')
+    assert dates[-1] == end
+    metadata = pd.DataFrame(dict(station_id=['A', 'B'], latitude=[61, 63], longitude=[-179.99, 160]))
+    matched, pairs = match_event_reports(reports, shifted, metadata, 5)
+    assert matched.forecast_station.iloc[:2].tolist() == ['A', 'B']
+    assert pd.isna(matched.forecast_station.iloc[2])
+    assert matched.match_distance_km.iloc[0] < 2
+    shared, scores = score_event_pairs(pairs, shared=True)
+    assert shared.csv_row.unique().tolist() == [2]
+    assert scores.reports.tolist() == [1, 1, 1]
+    _, all_scores = score_event_pairs(pairs, shared=False)
+    assert sorted(all_scores.reports) == [1, 1, 2]
+
+
+def test_old_cumulative_snow_uses_exact_endpoints(tmp_path):
+    end = pd.Timestamp('2026-11-19 18:00')
+    init = end - pd.Timedelta(hours=30)
+    write_archive(tmp_path, 'hrrr', 'snow6hr', [
+        record(station, init, init + pd.Timedelta(hours=lead), snow_accum=np.float64(lead / 6))
+        for station, leads in [('A', (6, 12, 18, 24, 30)), ('B', (12, 18, 24, 30))]
+        for lead in leads
+    ])
+    products = event_products(tmp_path, tmp_path / 'refs')
+    forecasts, _ = load_event_forecasts(tmp_path, tmp_path / 'refs', products, end, 24,
+                                        pd.Timedelta(0), 10)
+    assert forecasts.station_id.tolist() == ['A']
+    assert forecasts.forecast_in.tolist() == [4]
+
+
+def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path):
+    from streamlit.testing.v1 import AppTest
+
+    end = pd.Timestamp('2026-11-19 18:00')
+    init = end - pd.Timedelta(hours=30)
+    write_archive(tmp_path, 'nbm', 'snow24hr', [record('A', init, end, snow_p50=8)])
+    events = tmp_path / 'events'
+    events.mkdir()
+    (events / 'Anchorage_Snowfall_Valid_202611181800_202611191800.csv').write_text(
+        'stationname,Lat,Lon,snowfall,ObType\nAnchorage report,61.0,-149.0,7,LSR\n')
+    metadata = tmp_path / 'stations.csv'
+    metadata.write_text('station_id,latitude,longitude\nA,61,-149\n')
+    entrypoint = Path(__file__).resolve().parents[1] / 'web_app' / 'app.py'
+    app = AppTest.from_file(str(entrypoint), default_timeout=20)
+    app.secrets['local'] = dict(archive_root=str(tmp_path), metadata_path=str(metadata),
+                                snowfall_events_root=str(events))
+    app.run()
+    app.switch_page('pages/6_Snowfall_Verification.py').run()
+    assert not app.exception
+    run = next(button for button in app.button if button.label == 'Run snowfall verification')
+    run.click().run()
+    assert not app.exception
+    assert any(item.value == 'Forecast trends' for item in app.subheader)
+    scores = next(item.value for item in app.dataframe if 'bias_in' in item.value.columns)
+    assert scores.bias_in.tolist() == [1]
+    assert scores.actual_lead_hours.tolist() == [30]
+    assert app.get('component_instance')

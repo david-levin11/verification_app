@@ -18,5 +18,6 @@ def configured_paths():
         return str(result if result.is_absolute() else REPOSITORY_ROOT/result)
     archive=path('archive_root',REPOSITORY_ROOT/'model')
     return {'archive_root':archive,
+            'snowfall_events_root':path('snowfall_events_root', Path(archive).parent/'snowfall_events'),
             'refs_root':path('refs_root',Path(archive).parent/'derived'/'refs'),
             'metadata_path':path('metadata_path',REPOSITORY_ROOT/'metadata'/'ak_station_metadata.parquet')}

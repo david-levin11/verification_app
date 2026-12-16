@@ -20,7 +20,7 @@ st.json(configured_paths())
     app.run()
     import json
     assert not app.exception
-    assert json.loads(app.json[0].value)==paths
+    assert json.loads(app.json[0].value)=={**paths, 'snowfall_events_root':str(tmp_path/'snowfall_events')}
 
 
 def test_no_config_has_repository_relative_defaults(monkeypatch):
@@ -29,6 +29,7 @@ def test_no_config_has_repository_relative_defaults(monkeypatch):
     result=archive_paths.configured_paths()
     assert result['archive_root']==str(archive_paths.REPOSITORY_ROOT/'model')
     assert result['refs_root']==str(archive_paths.REPOSITORY_ROOT/'derived/refs')
+    assert result['snowfall_events_root']==str(archive_paths.REPOSITORY_ROOT/'snowfall_events')
     assert result['metadata_path']==str(archive_paths.REPOSITORY_ROOT/'metadata/ak_station_metadata.parquet')
 
 

@@ -101,6 +101,29 @@ Fixed ranges are display defaults, not acceptable-error thresholds. Current
 limits and units appear inside the scale controls. Shared defaults live in
 [web_app/color_scales.py](web_app/color_scales.py).
 
+## Snowfall event verification
+
+Open **Snowfall Event Verification** and choose a curated CSV from the configured
+event archive or upload one. Legacy exports work directly using `Lat`, `Lon`, and
+`snowfall` (inches). Confirm the observed UTC window. The app can populate it from
+`event_start_utc` and `event_end_utc`, or from a filename ending in
+`_Valid_YYYYMMDDHHMM_YYYYMMDDHHMM.csv`.
+
+Select an accumulation duration and forecast products. Each run uses a native
+accumulation or a complete sequence of archived intervals from the same
+initialization. Valid time is exact by default. A nonzero tolerance selects
+one nearest ending time per run and shows its offset. Percentile products use
+p50 for point verification. A sum of interval medians is identified in the
+paired data. For QPF products, the selected fixed snow-to-liquid ratio applies
+to the entire liquid accumulation and assumes all precipitation falls as snow.
+
+Reports use a fixed archived station for all runs. LSRs match by coordinates,
+within the selected radius. The report preview and match CSV show row exclusions,
+unmatched reports, distances, and reports sharing a forecast location. Trends
+show bias, MAE, or RMSE by forecast lead. Shared samples use the same report rows
+across all runs with pairs. Run detail includes the signed error map and actual
+accumulation window.
+
 ## Verification Scorecard and Storm Zoom trends
 
 The Verification Scorecard summarizes one element over the selected forecast

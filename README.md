@@ -115,7 +115,8 @@ initialization. Valid time is exact by default. A nonzero tolerance selects
 one nearest ending time per run and shows its offset. For percentile products,
 p50 is the default for scores and the error map. Select another percentile to
 score it. The run table shows the archived amounts and where observations fall
-relative to them. The spread chart follows one report across forecast leads.
+relative to them. The spread chart follows one report across forecast leads for all selected
+products, including deterministic forecasts.
 The app uses native event percentiles or computes REFS percentiles from the
 complete set of archived member totals for that window. Sums of interval
 percentiles are labeled separately and do not produce an event percentile

@@ -198,12 +198,30 @@ def test_refs_quantiles_use_complete_member_totals_and_mark_interval_sums(tmp_pa
     assert pd.isna(spread.observed_percentile.iloc[1])
 
 
-def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path):
+def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     end = pd.Timestamp('2026-11-19 18:00')
     init = end - pd.Timedelta(hours=30)
     write_archive(tmp_path, 'nbm', 'snow24hr', [record('A', init, end, snow_p10=4, snow_p50=8, snow_p90=12)])
+    write_archive(tmp_path, 'ndfd', 'snow6hr', [
+        record('A', init - pd.Timedelta(hours=6), end - pd.Timedelta(hours=shift), snow6hr=2)
+        for shift in (0, 6, 12, 18)
+    ])
+    import chart_downloads
+
+    spread_panels = []
+    render_chart = chart_downloads.render_chart
+
+    def capture_spread(fig, name):
+        if name == 'snowfall-spread-by-lead':
+            spread_panels[:] = [(ax.get_title(loc='left'), [line.get_label() for line in ax.lines])
+                                for ax in fig.axes]
+            assert fig.axes[0].get_shared_x_axes().joined(*fig.axes)
+            assert fig.axes[0].get_shared_y_axes().joined(*fig.axes)
+        return render_chart(fig, name)
+
+    monkeypatch.setattr(chart_downloads, 'render_chart', capture_spread)
     events = tmp_path / 'events'
     events.mkdir()
     (events / 'Anchorage_Snowfall_Valid_202611181730_202611191800.csv').write_text(
@@ -227,9 +245,17 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path):
     assert not app.exception
     assert any(item.value == 'Forecast trends' for item in app.subheader)
     scores = next(item.value for item in app.dataframe if 'bias_in' in item.value.columns)
-    assert scores.bias_in.tolist() == [5]
+    assert scores.bias_in.tolist() == [5, 1]
     spread = next(item.value for item in app.dataframe if 'spread_position' in item.value.columns)
     assert spread.spread_position.tolist() == ['p40.0 (interpolated)']
     assert any(item.value == 'Forecast spread by lead time' for item in app.subheader)
-    assert scores.actual_lead_hours.tolist() == [30]
+    assert scores.actual_lead_hours.tolist() == [30, 36]
     assert app.get('component_instance')
+    assert spread_panels == [
+        ('NBM snowfall', ['Observed (7 in)', 'p10', 'p50', 'p90']),
+        ('NDFD snowfall', ['Observed (7 in)', 'Forecast']),
+    ]
+    next(box for box in app.selectbox if box.label == 'Forecast run').set_value(1).run()
+    assert not app.exception
+    assert len(spread_panels) == 2
+    assert any(item.value == 'Forecast spread by lead time' for item in app.subheader)

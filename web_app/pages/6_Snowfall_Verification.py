@@ -66,6 +66,53 @@ def event_map(reports, cases, product=None):
         render_colorbar(png, 'snowfall error colorbar')
 
 
+
+def render_site_spread(pairs, products, event_start, event_end, duration, downloads):
+    st.subheader('Forecast spread by lead time')
+    st.caption('Select a report to see all available forecasts at its matched location.')
+    reports_by_row = pairs.drop_duplicates('csv_row').set_index('csv_row').report_name
+    report = st.selectbox('Snowfall report', sorted(reports_by_row.index),
+                          format_func=lambda row: f'{reports_by_row[row]} (row {row})')
+    history = pairs.loc[pairs.csv_row.eq(report)].sort_values('actual_lead_hours')
+    history = describe_spread(history)
+    history.loc[history.forecast_percentile.isna(), 'spread_position'] = pd.NA
+    history = history.assign(observed_start_utc=event_start, observed_end_utc=event_end,
+                             forecast_duration_hours=duration)
+
+    fig, axes = plt.subplots(len(products), figsize=(10, 2.7*len(products) + 0.8),
+                             sharex=True, sharey=True, squeeze=False, layout='constrained')
+    palette = plt.get_cmap('viridis')(np.linspace(0.12, 0.88, len(QUANTILES)))
+    observed = history.observed_in.iloc[0]
+    for product, ax in zip(products, axes.flat, strict=True):
+        part = history.loc[history.product_source.eq(product)]
+        ax.axhline(observed, color='black', linestyle='--', label=f'Observed ({observed:g} in)')
+        title = product
+        if part.empty:
+            ax.text(0.5, 0.5, 'No matched forecasts', ha='center', va='center', transform=ax.transAxes)
+        elif part.forecast_percentile.notna().any():
+            proxy = part.amount_method.eq(INTERVAL_SUM)
+            for (level, col), color in zip(QUANTILES.items(), palette, strict=True):
+                if col not in part or part[col].isna().all():
+                    continue
+                ax.plot(part.actual_lead_hours, part[col].where(~proxy), 'o-', color=color, label=f'p{level}')
+                if proxy.any():
+                    ax.scatter(part.actual_lead_hours[proxy], part.loc[proxy, col], marker='x', color=color)
+            if proxy.any():
+                title += ' · × marks sums of interval percentiles'
+        else:
+            ax.plot(part.actual_lead_hours, part.forecast_in, 'o-', color='#0072B2', label='Forecast')
+        if not part.empty and part.assumption.iloc[0]:
+            title += f'\nQPF × {part.snow_ratio.iloc[0]:g}:1 · {ALL_SNOW}'
+        ax.set_title(title, loc='left', fontsize=10)
+        ax.set_ylabel('Snowfall (in)')
+        ax.grid(alpha=0.25)
+        ax.legend(ncol=4, fontsize=8)
+    axes[-1, 0].set_xlabel('Forecast projection at accumulation end (hours)')
+    fig.suptitle(f'{reports_by_row[report]} · {history.forecast_station.iloc[0]} · {duration} h forecasts',
+                 fontsize=12)
+    render_chart(fig, 'snowfall-spread-by-lead')
+    downloads.add(history, 'Snowfall spread by lead')
+
 st.title('Snowfall Event Verification')
 show_feedback('Snowfall Event Verification')
 st.caption('Verify QC-reviewed snowfall totals in inches. All event and forecast times are UTC.')
@@ -210,6 +257,7 @@ scored, scores = score_event_pairs(pairs, shared=sample == 'Shared across all ru
 if scores.empty:
     st.warning('No reports are shared across every run. Select all available per run to see individual results.')
     downloads.add(pairs, 'Available snowfall pairs')
+    render_site_spread(pairs, chosen, event_start, event_end, duration, downloads)
     downloads.stop()
 
 for data in (scored, scores):
@@ -247,7 +295,6 @@ if run.assumption:
 event_map(matched, selected, run["product"] if run.assumption else None)
 details = ['csv_row', 'report_name', 'forecast_station', 'match_distance_km',
            'observed_in', 'forecast_in', 'error_in', 'source_element', 'amount_method']
-spread_columns = []
 if selected.forecast_percentile.notna().any():
     selected = describe_spread(selected)
     spread_columns = [col for col in QUANTILES.values() if col in selected and selected[col].notna().any()]
@@ -258,34 +305,7 @@ if selected.forecast_percentile.notna().any():
         st.caption('Summed interval percentiles describe reference amounts. Event percentile ranks are unavailable for these rows.')
 st.dataframe(selected[details], hide_index=True)
 
-if spread_columns:
-    st.subheader('Forecast spread by lead time')
-    reports_by_row = selected.set_index('csv_row').report_name
-    report = st.selectbox('Snowfall report', reports_by_row.index.tolist(),
-                          format_func=lambda row: f'{reports_by_row[row]} (row {row})')
-    history = scored.loc[scored.csv_row.eq(report) & scored['product'].eq(run['product'])]
-    history = describe_spread(history.sort_values('actual_lead_hours'))
-    fig, ax = plt.subplots(figsize=(10, 4), layout='constrained')
-    proxy = history.amount_method.eq(INTERVAL_SUM)
-    for index, (level, col) in enumerate(QUANTILES.items()):
-        if col not in history or history[col].isna().all():
-            continue
-        color = plt.get_cmap('viridis')(0.12 + 0.76*index/(len(QUANTILES)-1))
-        ax.plot(history.actual_lead_hours, history[col].where(~proxy), 'o-', color=color, label=f'p{level}')
-        if proxy.any():
-            ax.scatter(history.actual_lead_hours[proxy], history[col][proxy], marker='x', color=color)
-    ax.axhline(history.observed_in.iloc[0], color='black', linestyle='--', label='Observed')
-    ax.set(xlabel='Forecast projection at accumulation end (hours)', ylabel='Snowfall (in)')
-    title = f'{reports_by_row[report]} · {run["product"]} · {duration} h'
-    if run.assumption:
-        title += '\n' + ALL_SNOW
-    if proxy.any():
-        title += '\n× Sum of interval percentiles'
-    ax.set_title(title, fontsize=10)
-    ax.grid(alpha=0.25)
-    ax.legend(ncol=4)
-    render_chart(fig, 'snowfall-spread-by-lead')
-    downloads.add(history, 'Snowfall spread by lead')
+render_site_spread(pairs, chosen, event_start, event_end, duration, downloads)
 downloads.add(scores, 'Snowfall run scores')
 downloads.add(scored, 'Scored snowfall pairs')
 downloads.add(selected, 'Selected snowfall run')

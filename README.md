@@ -118,9 +118,10 @@ score it. The run table shows the archived amounts and where observations fall
 relative to them. The spread chart follows one report across forecast leads for all selected
 products, including deterministic forecasts.
 The app uses native event percentiles or computes REFS percentiles from the
-complete set of archived member totals for that window. Sums of interval
-percentiles are labeled separately and do not produce an event percentile
-rank. For QPF products, the selected fixed snow-to-liquid ratio applies
+complete set of archived member totals for that window. NBM snowfall uses
+native percentiles only. For other products, a sum of interval percentiles is
+available only when the product lacks a native percentile for that duration.
+These sums are labeled separately and do not produce an event percentile rank. For QPF products, the selected fixed snow-to-liquid ratio applies
 to the entire liquid accumulation and assumes all precipitation falls as snow.
 
 Reports use a fixed archived station for all runs. When multiple products are

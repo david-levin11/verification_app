@@ -205,6 +205,9 @@ if quantile_products:
     percentile = st.selectbox('Forecast percentile for scores', PERCENTILES, index=PERCENTILES.index('50'),
                               format_func=lambda level: f'p{level}')
     st.caption('The selected percentile drives the scores and error map. Run detail shows the available spread.')
+    if any(products[name][0] in {'nbm', 'nbm_exp'} and products[name][1][0].startswith('snow')
+           for name in chosen):
+        st.caption('NBM snowfall uses only native percentiles for the selected duration.')
 if valid.empty:
     st.warning('Select at least one usable snowfall report.')
     st.stop()

@@ -84,6 +84,48 @@ Too far,62,145,0,LSR,2026-11-30T00:00Z,2026-12-01T00:00Z
     assert sorted(all_scores.reports) == [1, 1, 1]
 
 
+def test_nbm_keeps_missing_native_percentile_leads_blank(tmp_path):
+    end = pd.Timestamp('2026-11-19 18:00')
+    native_init = end - pd.Timedelta(hours=83)
+    interval_init = end - pd.Timedelta(hours=101)
+    write_archive(tmp_path, 'nbm', 'snow24hr', [record('A', native_init, end, snow_p50=4)])
+    write_archive(tmp_path, 'nbm', 'snow6hr', [
+        record('A', interval_init, end - pd.Timedelta(hours=shift), snow_p50=2)
+        for shift in (0, 6, 12, 18, 24)
+    ])
+    products = event_products(tmp_path, tmp_path / 'refs')
+    forecasts, notes = load_event_forecasts(tmp_path, tmp_path / 'refs', products, end, 24,
+                                            pd.Timedelta(0), 10)
+    assert not notes
+    assert forecasts.actual_lead_hours.tolist() == [83]
+    assert forecasts.amount_method.tolist() == ['Archived accumulation']
+    assert forecasts.forecast_in.tolist() == [4]
+    forecasts, notes = load_event_forecasts(tmp_path, tmp_path / 'refs', products, end, 30,
+                                            pd.Timedelta(0), 10)
+    assert forecasts.empty
+    assert 'no native 30-hour forecasts' in notes[0]
+
+
+def test_known_native_percentile_duration_requires_native_file(tmp_path):
+    end = pd.Timestamp('2026-11-19 18:00')
+    init = end - pd.Timedelta(hours=48)
+    write_archive(tmp_path, 'nbmqmd', 'precip6hr', [
+        record('A', init, end - pd.Timedelta(hours=shift), qpf_p50=0.25)
+        for shift in range(0, 48, 6)
+    ])
+    products = event_products(tmp_path, tmp_path / 'refs')
+    forecasts, notes = load_event_forecasts(tmp_path, tmp_path / 'refs', products, end, 24,
+                                            pd.Timedelta(0), 10)
+    assert forecasts.empty
+    assert 'no native 24-hour forecasts' in notes[0]
+
+    forecasts, notes = load_event_forecasts(tmp_path, tmp_path / 'refs', products, end, 48,
+                                            pd.Timedelta(0), 10)
+    assert not notes
+    assert forecasts.amount_method.tolist() == [INTERVAL_SUM]
+    assert forecasts.forecast_in.tolist() == [20]
+
+
 def test_matching_skips_closer_model_specific_station(tmp_path):
     end = pd.Timestamp('2026-11-19 18:00')
     init = end - pd.Timedelta(hours=30)

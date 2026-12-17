@@ -210,10 +210,15 @@ def load_event_forecasts(root, refs_root, products, endpoint, duration, toleranc
     for product, (model, elements) in products.items():
         windows = []
         quantile = any(has_percentiles(model, e) for e in elements)
+        derived = elements[0].startswith('precip')
+        field = 'precip' if derived else 'snow'
+        native_element = f'{field}{duration}hr'
+        produces_native = native_element in get_available_elements(model) or native_element in elements
+        native_only = quantile and (produces_native or (model in {'nbm', 'nbm_exp'} and not derived))
         value_column = QUANTILES[percentile] if quantile else 'amount'
         for element in sorted(elements, key=lambda e: get_element_config(e)['accum_hours'], reverse=True):
             hours = get_element_config(element)['accum_hours']
-            if duration % hours:
+            if duration % hours or (native_only and hours != duration):
                 continue
             try:
                 rows = read_intervals(root, refs_root, model, element,
@@ -236,7 +241,8 @@ def load_event_forecasts(root, refs_root, products, endpoint, duration, toleranc
         windows = [window for window in windows if not window.empty]
         if not windows:
             selection = f' p{percentile}' if quantile else ''
-            notes.append(f'{product}{selection}: no complete {duration}-hour forecasts inside the selected tolerance.')
+            kind = 'native' if native_only else 'complete'
+            notes.append(f'{product}{selection}: no {kind} {duration}-hour forecasts inside the selected tolerance.')
             continue
         totals = pd.concat(windows, ignore_index=True)
         # Prefer native or longer constituents if they provide the same run/window/location.
@@ -248,7 +254,6 @@ def load_event_forecasts(root, refs_root, products, endpoint, duration, toleranc
         # Use one endpoint for every station in a run. On equal offsets, prefer the earlier endpoint.
         endpoints = totals.sort_values(['distance_in_time', 'forecast_end']).drop_duplicates('init_time')
         totals = totals.merge(endpoints[['init_time', 'forecast_end']], on=['init_time', 'forecast_end'])
-        derived = elements[0].startswith('precip')
         totals['forecast_in'] = totals[value_column] * (ratio if derived else 1)
         totals['qpf_in'] = totals[value_column] if derived else np.nan
         if derived and quantile:

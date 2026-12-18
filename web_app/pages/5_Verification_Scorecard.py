@@ -30,10 +30,15 @@ model_fields = {model: get_available_elements(model) for model in MODELS if mode
 fields = list(dict.fromkeys(field for available in model_fields.values() for field in available))
 element = ui.sidebar.selectbox('Element', fields, format_func=lambda field: get_element_config(field)['label'])
 cfg = get_element_config(element)
-obs = ui.sidebar.selectbox('Verification source', get_available_obs_sources(element))
+source_choices = list(dict.fromkeys(
+    source for model, elements in model_fields.items() if element in elements
+    for source in get_available_obs_sources(element, model)
+))
+obs = ui.sidebar.selectbox('Verification source', source_choices)
 include_members = ui.sidebar.checkbox('Include individual REFS members')
 supported = [model for model, available in model_fields.items()
-             if element in available and (include_members or model not in REFS_MEMBERS)]
+             if element in available and obs in get_available_obs_sources(element, model)
+             and (include_members or model not in REFS_MEMBERS)]
 refs_root = refs_root_control(ui.sidebar, paths['archive_root'], 'refs' in supported)
 forecasts = {model: coverage(paths['archive_root'], model, element, refs_root) for model in supported}
 observations = coverage(paths['archive_root'], obs, element, refs_root)

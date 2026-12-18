@@ -18,6 +18,7 @@ MODELS = [
     "nbmqmd_exp",
     "hrrr",
     "ndfd",
+    "ndfd_exp",
     "urma",
     "rrfs",
     "refs",
@@ -27,7 +28,18 @@ MODELS = [
 OBS_SOURCES = [
     "obs",
     "urma",
+    "obs_12hr",
+    "obs_exp",
 ]
+
+NDFD_EXP = "ndfd_exp"
+NDFD_EXP_NATIVE = "ndfd_exp_native"
+EXPERIMENTAL_MODELS = {NDFD_EXP, NDFD_EXP_NATIVE}
+TEMPERATURE_EXTREMA = {"maxt", "mint"}
+DAILY_EXTREMA = TEMPERATURE_EXTREMA | {"minrh"}
+EXPERIMENTAL_NATIVE_ELEMENTS = {
+    "maxt_native": "maxt", "mint_native": "mint", "minrh_native": "minrh",
+}
 
 ELEMENTS = [
     "wind",
@@ -101,6 +113,7 @@ AVAILABLE_ELEMENTS_BY_MODEL = {
         "rh",
         "temp2m",
     ],
+    NDFD_EXP: ["wind", "gust", "precip6hr", "rh", "minrh", "maxt", "mint", *EXPERIMENTAL_NATIVE_ELEMENTS],
     "ndfd": [
         "wind",
         "gust",
@@ -173,6 +186,8 @@ def get_available_elements(model: str) -> list[str]:
     """
     Return elements available for a selected model.
     """
+    if model == NDFD_EXP_NATIVE:
+        return ["maxt", "mint", "minrh"]
     return AVAILABLE_ELEMENTS_BY_MODEL.get("refs" if model in REFS_MEMBERS else model, [])
 
 
@@ -467,9 +482,68 @@ ELEMENT_CONFIG = {
     },
 }
 
+# Native products may contain multiple periods ending at the same time.
+for native, base in EXPERIMENTAL_NATIVE_ELEMENTS.items():
+    ELEMENT_CONFIG[native] = {
+        **ELEMENT_CONFIG[base],
+        "label": f"Native Experimental {ELEMENT_CONFIG[base]['label']}",
+        "pairing_method": "window",
+        "obs_filter_time_column": "window_end",
+        "accum_hours": None,
+    }
+
+
+def forecast_archive_location(model, element):
+    if model == NDFD_EXP_NATIVE:
+        return NDFD_EXP, f"{element}_native"
+    return model, element
+
+
+def observation_archive_element(obs, element):
+    return EXPERIMENTAL_NATIVE_ELEMENTS.get(element, element) if obs == "obs_exp" else element
+
+
 def get_available_obs_sources(element: str, *models: str) -> list[str]:
+    if element in EXPERIMENTAL_NATIVE_ELEMENTS:
+        return ["obs_exp"] if not models or all(model == NDFD_EXP for model in models) else []
+    if NDFD_EXP_NATIVE in models:
+        return []
+    if NDFD_EXP in models:
+        if element in TEMPERATURE_EXTREMA:
+            # Operational temperature archives represent different extrema periods.
+            return ["obs_12hr"] if all(model == NDFD_EXP for model in models) else []
+        if element == "minrh":
+            return ["obs_12hr"]
     sources = ELEMENT_CONFIG[element].get("available_obs_sources", ["obs"])
-    return [source for source in sources if source != "urma" or "urma" not in models]
+    sources = [source for source in sources if source != "urma" or "urma" not in models]
+    return [*sources, "obs_12hr"] if element == "minrh" else sources
+
+
+def comparison_observation_sources(element, *models, align_by_date=False):
+    if align_by_date:
+        if element not in DAILY_EXTREMA:
+            raise ValueError("Verification-date alignment is available for MaxT, MinT, and MinRH.")
+        return ["obs", "obs_exp", "obs_12hr"]
+    return get_available_obs_sources(element, *models)
+
+
+def validate_comparison_observations(element, obs, *models, align_by_date=False):
+    if align_by_date:
+        if obs not in comparison_observation_sources(element, *models, align_by_date=True):
+            raise ValueError("Choose obs, obs_exp, or obs_12hr for verification-date alignment.")
+    else:
+        validate_observation_source(element, obs, *models)
+
+
+def experimental_temperature(model, element):
+    return model == NDFD_EXP and element in TEMPERATURE_EXTREMA
+
+
+def validate_observation_source(element, obs, *models):
+    experimental = (not EXPERIMENTAL_MODELS.isdisjoint(models)
+                    or element in EXPERIMENTAL_NATIVE_ELEMENTS or obs in {"obs_12hr", "obs_exp"})
+    if experimental and obs not in get_available_obs_sources(element, *models):
+        raise ValueError("The selected forecasts and observation archive do not share the same verification window.")
 
 def get_pairing_method(element: str) -> str:
     return ELEMENT_CONFIG[element].get("pairing_method", "time")
@@ -490,13 +564,15 @@ def get_obs_time_column(element: str) -> str:
     """
     return ELEMENT_CONFIG[element].get("obs_time_column", "valid_time")
 
-def get_obs_filter_time_column(element: str) -> str:
+def get_obs_filter_time_column(element: str, obs: str = "obs") -> str:
     """
     Return the observation archive time column used in the DuckDB WHERE clause.
 
     Defaults to obs_time_column. This allows daily extrema to filter by date
     while still using window_end as the standardized valid_time.
     """
+    if obs in {"obs_exp", "obs_12hr"} and element in DAILY_EXTREMA:
+        return "window_start" if element == "maxt" else "window_end"
     cfg = ELEMENT_CONFIG[element]
     return cfg.get("obs_filter_time_column", cfg.get("obs_time_column", "valid_time"))
 

@@ -7,16 +7,17 @@ date explicitly.
 No initialization times or lead hours are rewritten here.
 """
 import pandas as pd
-from config import get_model_pair_date_column, get_pairing_method
+from config import NDFD_EXP_NATIVE, experimental_temperature, get_model_pair_date_column, get_pairing_method
 
 NBM_MODELS = {'nbm', 'nbm_exp', 'nbmqmd', 'nbmqmd_exp'}
 
 
-def forecast_target_time(frame, model, element):
-    daily = get_pairing_method(element) == 'date'
-    column = ('date' if model == 'urma' else get_model_pair_date_column(element)) if daily else 'valid_time'
+def forecast_target_time(frame, model, element, align_by_date=False):
+    column = forecast_target_column(model, element)
+    if column not in frame and column in {'window_start', 'window_end'}:
+        column = f'model_{column}'
     time = pd.to_datetime(frame[column], errors='coerce', utc=True).dt.tz_convert(None).astype('datetime64[ns]')
-    if not daily:
+    if not align_by_date and get_pairing_method(element) != 'date':
         return time
     target = time.dt.normalize()
     if element == 'maxt' and model in NBM_MODELS:
@@ -26,13 +27,11 @@ def forecast_target_time(frame, model, element):
     return target
 
 
-def forecast_target_sql(model, element):
+def forecast_target_sql(model, element, align_by_date=False):
     """DuckDB equivalent, so date filters and Python pairing cannot diverge."""
-    if get_pairing_method(element) != 'date':
+    if not align_by_date and get_pairing_method(element) != 'date':
         return 'valid_time'
-    if model == 'urma':
-        return "date_trunc('day', date)"
-    column = get_model_pair_date_column(element)
+    column = forecast_target_column(model, element)
     day = f"date_trunc('day', {column})"
     if element == 'maxt' and model in NBM_MODELS:
         return (f"CASE WHEN {column} = {day} + INTERVAL '6 hours' "
@@ -50,3 +49,11 @@ def matching_known_windows(frame, left, right):
             second = pd.to_datetime(frame[b], utc=True, errors='coerce')
             matches &= first.isna() | second.isna() | first.eq(second)
     return matches
+def forecast_target_column(model, element):
+    if model == 'urma' and get_pairing_method(element) == 'date':
+        return 'date'
+    if model == NDFD_EXP_NATIVE:
+        return 'window_start' if element == 'maxt' else 'window_end'
+    if experimental_temperature(model, element):
+        return 'window_start'
+    return get_model_pair_date_column(element) if get_pairing_method(element) == 'date' else 'valid_time'

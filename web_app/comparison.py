@@ -8,6 +8,10 @@ from probability import forecast_probabilities, probability_scores
 from forecast_targets import forecast_target_time, matching_known_windows
 from minrh import prepare_minrh
 from station_crosswalk import apply_station_crosswalk, prefer_canonical_station
+from config import (EXPERIMENTAL_MODELS, NDFD_EXP_NATIVE, experimental_temperature,
+                    validate_comparison_observations)
+from experimental_windows import prepare_experimental_extrema
+from comparison_observations import attach_date_aligned_observations
 
 POINT_METRICS = ['bias', 'mae', 'rmse', 'pod', 'far', 'csi', 'ets', 'frequency_bias']
 PROB_METRICS = ['brier_score', 'reliability_error']
@@ -22,8 +26,16 @@ def utc_naive(values):
     return pd.to_datetime(values, utc=True, errors='coerce').dt.tz_convert(None).astype('datetime64[ns]')
 
 
-def prepare_forecasts(frame, model, element, percentile=None):
-    result = prepare_minrh(frame,model)[0] if element=='minrh' else frame.copy()
+def prepare_forecasts(frame, model, element, percentile=None, *, align_by_date=False):
+    result = prepare_minrh(frame, model)[0] if element == 'minrh' and not align_by_date else frame.copy()
+    if model == NDFD_EXP_NATIVE:
+        result = prepare_experimental_extrema(result, f'{element}_native')
+        if not result.empty:
+            span = result.window_end - result.window_start
+            result = result.assign(_window_span=span).sort_values(
+                ['_window_span', 'window_end'], kind='stable').drop(columns='_window_span')
+    elif experimental_temperature(model, element):
+        result = prepare_experimental_extrema(result, element)
     if 'station_id' not in result and 'stid' in result:
         result = result.rename(columns={'stid':'station_id'})
     if result.empty:
@@ -33,6 +45,8 @@ def prepare_forecasts(frame, model, element, percentile=None):
     result = result.dropna(subset=['station_id']).copy()
     result['station_id'] = result.station_id.astype(str).str.strip()
     result['valid_time'] = utc_naive(result.valid_time)
+    if model in EXPERIMENTAL_MODELS and 'init_time' not in result:
+        raise ValueError('The experimental NDFD archive must contain its archived initialization time.')
     if 'init_time' not in result or model == 'ndfd':
         if 'forecast_hour' not in result:
             raise ValueError(f'{model.upper()} needs forecast_hour to reconstruct its reference time')
@@ -56,9 +70,11 @@ def prepare_forecasts(frame, model, element, percentile=None):
         if direction_col in result:
             result['forecast_direction'] = pd.to_numeric(result[direction_col], errors='coerce')
             break
-    result['target_time'] = forecast_target_time(result, model, element)
+    result['target_time'] = forecast_target_time(result, model, element, align_by_date=align_by_date)
     result = result.dropna(subset=['init_time','valid_time','target_time','model_value'])
     result = result[np.isfinite(result.model_value) & result.forecast_hour.ge(0)]
+    if element == 'minrh' and align_by_date:
+        result = result[result.model_value.between(0, 100)]
     return result
 
 
@@ -70,15 +86,15 @@ def lead_group(hours):
 def match_forecasts(model_a_frame, model_b_frame, model_a, model_b, element,
                     percentile_a=None, percentile_b=None, offset_hours=0,
                     reference_tolerance='0h', lead_min=0, lead_max=168,
-                    matching='reference', cutoff=None):
+                    matching='reference', cutoff=None, align_by_date=False):
     """B reference target = A reference + signed offset (negative is earlier).
 
     In reference mode every distinct A reference/target is a case. In cutoff
     mode choose one latest A reference per station/target at or before cutoff,
     and one latest B at/before cutoff+offset. No publication times are assumed.
     """
-    a = prepare_forecasts(model_a_frame, model_a, element, percentile_a)
-    b = prepare_forecasts(model_b_frame, model_b, element, percentile_b)
+    a = prepare_forecasts(model_a_frame, model_a, element, percentile_a, align_by_date=align_by_date)
+    b = prepare_forecasts(model_b_frame, model_b, element, percentile_b, align_by_date=align_by_date)
     diagnostics = {'a_loaded':len(model_a_frame), 'b_loaded':len(model_b_frame),
                    'a_invalid':len(model_a_frame)-len(a), 'b_invalid':len(model_b_frame)-len(b)}
     if a.empty or b.empty:
@@ -127,7 +143,8 @@ def match_forecasts(model_a_frame, model_b_frame, model_a, model_b, element,
             merged = a.merge(b.drop_duplicates(target_keys, keep='last'), on=target_keys, validate='many_to_one')
         else:
             merged = a.drop_duplicates(target_keys, keep='last').merge(b, on=target_keys, validate='one_to_many')
-        merged = merged.loc[matching_known_windows(merged, 'a_window_', 'b_window_')]
+        if not align_by_date:
+            merged = merged.loc[matching_known_windows(merged, 'a_window_', 'b_window_')]
     elif matching == 'cutoff':
         merged = a.merge(b, on=['station_id','target_time'], how='left', validate='one_to_one')
     else:
@@ -195,15 +212,19 @@ def attach_shared_observations(matched, observations, model_a, element,
 
 def comparison_cases(a, b, observations, model_a, model_b, element,
                      percentile_a=None, percentile_b=None, obs_source='obs',
-                     obs_time_tolerance='1h', crosswalk=None, **matching_options):
+                     obs_time_tolerance='1h', crosswalk=None, *, align_by_date=False, **matching_options):
+    validate_comparison_observations(element, obs_source, model_a, model_b, align_by_date=align_by_date)
     a = apply_station_crosswalk(a, crosswalk, 'source_station_id')
     b = apply_station_crosswalk(b, crosswalk, 'source_station_id')
     observations = apply_station_crosswalk(observations, crosswalk, 'obs_station_id')
     matched, diagnostics = match_forecasts(a,b,model_a,model_b,element,
-        percentile_a,percentile_b,**matching_options)
-    pairs = attach_shared_observations(matched,observations,model_a,element,
-                                      percentile_a,obs_source,obs_time_tolerance)
-    if model_b == 'urma' and element in {'maxt', 'mint'} and not pairs.empty:
+        percentile_a, percentile_b, align_by_date=align_by_date, **matching_options)
+    if align_by_date:
+        pairs = attach_date_aligned_observations(matched, observations, element, obs_source)
+    else:
+        pairs = attach_shared_observations(matched, observations, model_a, element,
+                                          percentile_a, obs_source, obs_time_tolerance)
+    if not align_by_date and model_b == 'urma' and element in {'maxt', 'mint'} and not pairs.empty:
         pairs = pairs.loc[matching_known_windows(pairs, 'b_window_', 'obs_window_')]
     diagnostics.update(observation_rows=len(observations), matched_cases=len(pairs),
                        missing_observations=len(matched)-len(pairs))

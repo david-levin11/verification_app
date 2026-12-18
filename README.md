@@ -443,6 +443,42 @@ window beginning on the last day of a month may be loaded from the next
 monthly file. URMA values are gridded analyses sampled at station locations.
 For the archive schema and analysis derivation, see
 [URMA surface archives](https://github.com/david-levin11/alaska_verification/blob/main/URMA_SURFACE.md).
+## Experimental NDFD
+
+Select `ndfd_exp` to read existing `model/ndfd_exp/<element>/YYYY_MM_archive.parquet`
+files. Use the same archive root as operational NDFD and NBM. The app uses the
+stored initialization and requires the importer's 72-hour initialization
+marker. For earlier exports, see the [archiver’s initialization repair instructions](https://github.com/david-levin11/alaska_verification/blob/main/EXPERIMENTAL_NDFD.md).
+Forecast files are partitioned by initialization month. The app can read older
+files to capture targets across month boundaries.
+
+Coverage shows gaps between archived experimental targets, including gaps
+inside a month. A date range with partial coverage uses the pairs available.
+All experimental lead hours are selected by default when verifying a single
+model or using experimental NDFD as Model A.
+
+| Product | Observation archive | Supported comparison |
+| --- | --- | --- |
+| Wind, gust, RH, six-hour precipitation | `obs` | Operational NDFD or compatible NBM products |
+| 12-hour MinRH | `obs_12hr` | Operational MinRH using matching windows or date alignment |
+| Derived 12-hour MaxT and MinT | `obs_12hr` | Exact windows for single-model verification, or date alignment in Model Comparison |
+| Native MaxT, MinT, and MinRH | `obs_exp` | Exact windows for single-model verification, or date alignment in Model Comparison |
+
+MaxT dates refer to the 12Z start of the 12Z–00Z UTC window. MinT dates refer
+to the 00Z start of the 00Z–12Z UTC window. Both products require observations
+with adequate archived coverage and matching start and end times. Model Comparison offers **Align by verification date** for MaxT, MinT, and
+MinRH. Select **ndfd_exp** for derived extrema or **NDFD_EXP (native extrema)**
+for the original periods. Use the alignment option to compare either against operational NDFD or NBM using
+the same observation from `obs`, `obs_exp`, or `obs_12hr`. Forecast
+initialization offset and reference tolerance still apply. Forecast and
+observation windows may differ, and paired downloads keep their archived
+bounds where available. Native forecasts use the MaxT window start date and
+the MinT or MinRH window end date in this mode. For alternate MaxT observations, the verification
+date is the window start date. For alternate MinT and MinRH observations,
+it is the endpoint date. If `obs_exp` has multiple covered windows for one
+date and station, the nominal native window takes priority, followed by the
+longest available window and latest endpoint. Exact-window verification of native experimental extrema uses the archived
+endpoints, including partial periods with adequate observed coverage.
 
 ## Matching and interpreting comparisons
 

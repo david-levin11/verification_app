@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from feedback_form import show_feedback
-from config import (MODELS, PERCENTILES, CATEGORY_CONFIG, get_available_elements,
-                    get_available_obs_sources, get_element_config, get_pairing_method, is_probabilistic)
+from config import (MODELS, EXPERIMENTAL_MODELS, NDFD_EXP_NATIVE, DAILY_EXTREMA, PERCENTILES, CATEGORY_CONFIG, get_available_elements,
+                    comparison_observation_sources, get_element_config, get_pairing_method, is_probabilistic)
 from comparison_loader import load_comparison_data
 from reference_guide import render_reference_guide
 from forecast_archive import refs_root_control, probability_description
@@ -25,6 +25,7 @@ from color_scales import render_colorbar, scale_controls, scale_units, clipping_
 from comparison_plots import (plot_group_scores, plot_probability_comparison,
                               station_difference_map)
 
+from archive_files import forecast_archive_lookback
 from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from page_controls import PageControls
 from station_selection import station_ids_input, parse_station_ids, sync_map_selection
@@ -39,26 +40,49 @@ sync_map_selection('compare', 'compare_stations')
 
 st.title('Model Comparison')
 st.caption('Both selections are scored against the same reference on matched targets.')
-models=MODELS
+models = [*MODELS, NDFD_EXP_NATIVE]
+
+
+def comparison_model_label(model):
+    return 'NDFD_EXP (native extrema)' if model == NDFD_EXP_NATIVE else model_option_label(model)
+
+
+def comparison_model_name(model):
+    return 'NDFD_EXP (native extrema)' if model == NDFD_EXP_NATIVE else model_label(model)
+
 archive_root=configured_paths()['archive_root']
 a_col,b_col=ui.columns(2)
-model_a=a_col.selectbox('Model A (reference)',models,index=models.index('ndfd'),key='compare_model_a', format_func=model_option_label)
+model_a=a_col.selectbox('Model A (reference)',models,index=models.index('ndfd'),key='compare_model_a', format_func=comparison_model_label)
 models_b = [m for m in models if not m == model_a == 'urma']
-model_b=b_col.selectbox('Model B',models_b,index=models_b.index('nbm'),key='compare_model_b', format_func=model_option_label)
+model_b=b_col.selectbox('Model B',models_b,index=models_b.index('nbm'),key='compare_model_b', format_func=comparison_model_label)
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model_a,model_b])
-common=[e for e in get_available_elements(model_a) if e in get_available_elements(model_b)]
+common = [e for e in get_available_elements(model_a) if e in get_available_elements(model_b)
+          and (e in DAILY_EXTREMA or comparison_observation_sources(e, model_a, model_b))]
 if not common:
     show_feedback("Model Comparison", dict(model_a=model_a, model_b=model_b))
     st.warning('These models have no configured elements in common.');downloads.stop()
 forecast_coverage, element_labels = forecast_element_choices(archive_root, [model_a, model_b], common, refs_root)
 element = ui.sidebar.selectbox('Shared element', common, key='compare_element', format_func=element_labels.__getitem__)
-cfg=get_element_config(element)
-obs=ui.sidebar.selectbox('Verification Source',get_available_obs_sources(element, model_a, model_b),key=f'compare_obs_{element}')
+cfg = get_element_config(element)
+standard_sources = comparison_observation_sources(element, model_a, model_b)
+align_by_date = False
+if element in DAILY_EXTREMA:
+    modes = ['Standard archive matching', 'Align by verification date'] if standard_sources else [
+        'Align by verification date'
+    ]
+    mode = ui.sidebar.selectbox('Period matching', modes, key=f'compare_period_mode_{element}')
+    align_by_date = mode == 'Align by verification date'
+    if align_by_date:
+        st.sidebar.warning('Both forecasts use the same observation for each UTC verification date. '
+                           'The forecast and observed periods may differ. Timing tolerance does not apply.')
+obs = ui.sidebar.selectbox('Verification Source',
+    comparison_observation_sources(element, model_a, model_b, align_by_date=align_by_date),
+    key=f'compare_obs_{element}')
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
 percentile_a=(a_col.selectbox('Model A point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_a_{element}') if prob_a else None)
 percentile_b=(b_col.selectbox('Model B point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_b_{element}') if prob_b else None)
-label_a=f'A: {model_label(model_a)}' + (f' p{percentile_a}' if prob_a else '')
-label_b=f'B: {model_label(model_b)}' + (f' p{percentile_b}' if prob_b else '')
+label_a=f'A: {comparison_model_name(model_a)}' + (f' p{percentile_a}' if prob_a else '')
+label_b=f'B: {comparison_model_name(model_b)}' + (f' p{percentile_b}' if prob_b else '')
 if model_a==model_b and percentile_a==percentile_b:
     st.info('The models and point forecasts are identical; an offset can still compare different runs.')
 
@@ -70,17 +94,23 @@ d1,d2=ui.sidebar.columns(2)
 start=d1.date_input('Start Date',default_start,key='compare_start')
 end=d2.date_input('End Date',default_end,key='compare_end')
 can_run=preflight(sources,start,end,st.sidebar)
+all_experimental_leads = model_a in EXPERIMENTAL_MODELS and ui.sidebar.checkbox(
+    'Use all experimental Model A leads', value=True, key='compare_all_ndfd_exp'
+)
 lead_side = 'B' if model_a == 'urma' else 'A'
 l1,l2=ui.sidebar.columns(2)
 lead_min=l1.number_input(f'{lead_side} minimum lead (h)',0,240,0,step=3,key='compare_lead_min')
-lead_max=l2.number_input(f'{lead_side} maximum lead (h)',0,240,168,step=3,key='compare_lead_max')
+lead_max = (float('inf') if all_experimental_leads else
+            l2.number_input(f'{lead_side} maximum lead (h)', 0, 240, 168, step=3, key='compare_lead_max'))
 threshold=ui.sidebar.selectbox(f'Event threshold ({cfg["units"]})',cfg['thresholds'],
     index=cfg['thresholds'].index(cfg['default_threshold']),key=f'compare_threshold_{element}')
 operators=['>=','>','<=','<']
 operator=ui.sidebar.selectbox('Event definition',operators,
     index=operators.index(cfg.get('threshold_operator','>=')),key=f'compare_operator_{element}')
-obs_minutes=0 if obs == 'urma' else ui.sidebar.number_input('Observation time tolerance (minutes)',0,180,60,step=5,key='compare_obs_tolerance')
-ui.sidebar.caption('Accumulation durations must agree; the tolerance applies to window endpoints. Daily temperatures use their configured anchor date.')
+obs_minutes = 0
+if not align_by_date and obs != 'urma':
+    obs_minutes=ui.sidebar.number_input('Observation time tolerance (minutes)',0,180,60,step=5,key='compare_obs_tolerance')
+    ui.sidebar.caption('Accumulation durations must agree; the tolerance applies to window endpoints. Daily temperatures use their configured anchor date.')
 
 st.subheader('Forecast reference matching')
 if model_a in REFS_MEMBERS or model_b in REFS_MEMBERS:
@@ -93,7 +123,10 @@ else:
     offset=ui.number_input('Model B offset (hours; negative = earlier)',-72.0,72.0,-6.0,step=1.0,key='compare_offset') if use_offset else 0.
     ref_tolerance=ui.number_input('Reference-time tolerance (hours)',0.0,6.0,1.0,step=.5,key='compare_ref_tolerance')
     st.caption(f'For each A forecast, select B at A reference {offset:+g} hours, within ±{ref_tolerance:g} hours. Valid targets must match. Actual offsets and both leads appear in the paired data.')
-    render_reference_guide(ui,model_a,model_b,element,offset,ref_tolerance)
+    if EXPERIMENTAL_MODELS.intersection((model_a, model_b)):
+        st.caption('NDFD_EXP runs are intermittent. Reference matching uses their archived initialization times.')
+    else:
+        render_reference_guide(ui,model_a,model_b,element,offset,ref_tolerance)
 
 read_metadata = st.cache_data(read_station_metadata)
 
@@ -150,7 +183,7 @@ if element in ['wind', 'gust']:
             min_value=0, max_value=180, value=45, step=5, key='compare_direction_threshold')
         st.caption('Compare mean/median angular error and the percentage exceeding your threshold. Direction requires archived forecast directions from both models; wind-speed percentiles alone are insufficient.')
 
-context=dict(model_a=model_a,model_b=model_b,element=element,obs=obs,percentile_a=percentile_a,
+context=dict(model_a=model_a,model_b=model_b,element=element,obs=obs,align_by_date=align_by_date,percentile_a=percentile_a,
     percentile_b=percentile_b,start=start,end=end,lead_min=lead_min,lead_max=lead_max,
     threshold=threshold,operator=operator,obs_minutes=obs_minutes,offset=offset,
     ref_tolerance=ref_tolerance,stations=stations,
@@ -165,15 +198,17 @@ if st.button('Run Model Comparison',type='primary',key='compare_run',disabled=no
         if lead_min>lead_max:raise ValueError('Minimum lead must not exceed maximum lead')
         if not stations:raise ValueError('Select at least one station')
         # B may be older and daily target labels may differ from endpoints.
-        horizon=lead_max+abs(offset)+ref_tolerance+48
+        horizon = (forecast_archive_lookback(archive_root, model_a, element, start, end, refs_root)
+                   if all_experimental_leads else lead_max)
+        horizon += abs(offset) + ref_tolerance + 48
         with st.spinner('Loading forecasts and matching common verification cases...'):
             a,b,o,warnings=load_comparison_data(archive_root,model_a,model_b,obs,element,start,end,stations,
-                horizon,f'{obs_minutes}min',refs_root=refs_root,include_station_aliases=True)
+                horizon,f'{obs_minutes}min',refs_root=refs_root,include_station_aliases=True, align_by_date=align_by_date)
             crosswalk = resolve_station_crosswalk(stations, metadata, a, b, o)
             pairs,diagnostics=comparison_cases(a,b,o,model_a,model_b,element,percentile_a,percentile_b,
                 obs_source=obs,obs_time_tolerance=f'{obs_minutes}min',offset_hours=offset,
                 reference_tolerance=f'{ref_tolerance}h',lead_min=lead_min,lead_max=lead_max,
-                matching='reference',crosswalk=crosswalk)
+                matching='reference',crosswalk=crosswalk,align_by_date=align_by_date)
             if use_dir:
                 pairs = filter_observed_sector(pairs, dir_min, dir_max)
             base_cases = pairs.reset_index(drop=True)
@@ -209,8 +244,8 @@ if saved!=context:
 element=saved['element'];cfg=get_element_config(element)
 model_a,model_b=saved['model_a'],saved['model_b']
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
-label_a='A: '+model_label(model_a)+(f' p{saved["percentile_a"]}' if prob_a else '')
-label_b='B: '+model_label(model_b)+(f' p{saved["percentile_b"]}' if prob_b else '')
+label_a='A: '+comparison_model_name(model_a)+(f' p{saved["percentile_a"]}' if prob_a else '')
+label_b='B: '+comparison_model_name(model_b)+(f' p{saved["percentile_b"]}' if prob_b else '')
 for message in result['warnings']:downloads.issue(message)
 diag=result['diagnostics']
 if crosswalk := result.get('crosswalk'):
@@ -225,7 +260,9 @@ if analysis_comparison:
     st.caption(f'URMA is matched by station and target. Lead limits use Model {lead_side}.')
 else:
     st.caption(f'B offset {saved["offset"]:+g} h, reference tolerance ±{saved["ref_tolerance"]:g} h.')
-if get_pairing_method(element) == 'date':
+if saved.get('align_by_date'):
+    st.caption(f'Aligned by UTC verification date using {saved["obs"]}. Forecast and observation windows may differ.')
+elif get_pairing_method(element) == 'date':
     st.caption('Daily references match the window start date.')
 elif saved['obs'] == 'urma':
     st.caption('URMA references match exact valid times.')
@@ -338,11 +375,11 @@ with prob_tab:
         if not(prob_a and prob_b):
             st.info('Only one model provides a probability distribution. The point forecasts are compared above; probability diagnostics below describe that model alone.')
         ptable=[]
-        for label,summary,prob in [('A: '+model_label(model_a),result['summary_a'],prob_a),('B: '+model_label(model_b),result['summary_b'],prob_b)]:
+        for label,summary,prob in [('A: '+comparison_model_name(model_a),result['summary_a'],prob_a),('B: '+comparison_model_name(model_b),result['summary_b'],prob_b)]:
             if prob:ptable.append({'Model':label,'Probability cases':summary.get('n_prob',0),
                 'Brier score':summary.get('brier_score',np.nan),'Reliability error':summary.get('reliability_error',np.nan)})
         downloads.add(pd.DataFrame(ptable),hide_index=True, name='Probability scores')
-        fig=plot_probability_comparison(pairs,element,saved['threshold'],saved['operator'],'A: '+model_label(model_a),'B: '+model_label(model_b),prob_a,prob_b)
+        fig=plot_probability_comparison(pairs,element,saved['threshold'],saved['operator'],'A: '+comparison_model_name(model_a),'B: '+comparison_model_name(model_b),prob_a,prob_b)
         render_chart(fig, 'model comparison reliability plot')
         st.caption('Both probabilistic models use the intersection of valid probability cases. '+probability_description('refs' in [model_a,model_b])+' Reliability error uses 10% probability bins.')
     else:st.info('Neither selected model/element provides archived probability distributions.')
@@ -356,7 +393,8 @@ with st.container():
     columns=['station_id','a_source_station_id','b_source_station_id','obs_station_id','target_time','a_valid_time','b_valid_time','a_init_time','b_init_time','a_forecast_hour','b_forecast_hour',
         'actual_offset_hours','reference_error_hours','a_model_value','b_model_value','obs_value',
         'a_forecast_direction','b_forecast_direction','observed_direction',
-        'obs_valid_time','obs_time_offset_minutes','obs_window_start','obs_window_end']
+        'obs_valid_time','obs_time_offset_minutes','obs_window_start','obs_window_end',
+        'obs_source','period_alignment','a_window_start','a_window_end','b_window_start','b_window_end']
     columns += [side+'_'+name for side in ['a','b'] for name in ['n_available','n_expected','complete','statistics_config','forecast_probability','probability_source',*REFS_MEMBER_COLUMNS]]
     downloads.add(pairs[[c for c in columns if c in pairs]].head(1000),hide_index=True,use_container_width=True, name='Paired cases preview')
     downloads.file('Download all paired cases (CSV)',pairs.to_csv(index=False),

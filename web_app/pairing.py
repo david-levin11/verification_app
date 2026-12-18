@@ -19,12 +19,14 @@ from __future__ import annotations
 
 import pandas as pd
 from minrh import prepare_minrh
+from experimental_windows import prepare_experimental_extrema
 from forecast_archive import ENSEMBLE_COLUMNS
 
 from station_crosswalk import deduplicate_station_alias_rows, prefer_canonical_station
 from refs_members import REFS_MEMBER_COLUMNS
 from forecast_targets import forecast_target_time, matching_known_windows
 from config import (
+    EXPERIMENTAL_NATIVE_ELEMENTS, experimental_temperature, validate_observation_source,
     get_element_config,
     get_percentile_columns,
     is_probabilistic,
@@ -257,6 +259,15 @@ def build_verification_pairs(
     if obdf is None or obdf.empty:
         return pd.DataFrame()
 
+    validate_observation_source(element, obs, model)
+    exact_temperature = experimental_temperature(model, element)
+    experimental_extrema = exact_temperature or element in EXPERIMENTAL_NATIVE_ELEMENTS
+    exact_windows = experimental_extrema or (element == 'minrh' and obs == 'obs_12hr')
+    if experimental_extrema:
+        modeldf = prepare_experimental_extrema(modeldf, element)
+        obdf = prepare_experimental_extrema(obdf, element, observation=True)
+        if modeldf.empty or obdf.empty:
+            return pd.DataFrame()
     if element=='minrh':
         modeldf=prepare_minrh(modeldf,model)[0]
         obdf=prepare_minrh(obdf)[0]
@@ -326,7 +337,14 @@ def build_verification_pairs(
     if element=='minrh':
         optional_obs_cols.extend(c for c in ['coverage_ok','n_obs','max_gap_minutes','first_report','last_report','rh_sensor'] if c in obdf)
     accum_hours = get_element_config(element).get("accum_hours")
-    if accum_hours is not None:
+    if experimental_extrema:
+        modeldf["model_window_start"] = modeldf["window_start"]
+        modeldf["model_window_end"] = modeldf["window_end"]
+        obdf["obs_window_start"] = obdf["window_start"]
+        obdf["obs_window_end"] = obdf["window_end"]
+        optional_model_cols.extend(["model_window_start", "model_window_end"])
+        optional_obs_cols.extend(["obs_window_start", "obs_window_end", "coverage_ok"])
+    elif accum_hours is not None:
         start_col = _first_existing_column(obdf, ["start_time", "window_start"])
         end_col = _first_existing_column(obdf, ["end_time", "window_end"])
         if start_col is None or end_col is None:
@@ -344,7 +362,7 @@ def build_verification_pairs(
 
 
     # Preserve extra columns needed for date-based pairing.
-    if pairing_method == "date":
+    if pairing_method == "date" and not exact_temperature:
         model_pair_col = get_model_pair_date_column(element)
         obs_pair_col = get_obs_pair_date_column(element)
 
@@ -420,14 +438,25 @@ def build_verification_pairs(
         modeldf = modeldf.loc[~modeldf.model_value.isin([float("inf"), -float("inf")])]
         modeldf = modeldf.assign(_alias_target=forecast_target_time(modeldf, model, element))
         run_key = next((col for col in ["init_time", "forecast_hour"] if col in modeldf), None)
-        keys = ["station_id", "_alias_target"] + ([run_key] if run_key else [])
+        targets = ["model_window_start", "model_window_end"] if exact_windows else ["_alias_target"]
+        keys = ["station_id", *targets] + ([run_key] if run_key else [])
         modeldf = deduplicate_station_alias_rows(modeldf, keys, "source_station_id").drop(columns="_alias_target")
 
     if "obs_station_id" in obdf:
         obdf = obdf.loc[~obdf.obs_value.isin([float("inf"), -float("inf")])]
         obdf = prefer_canonical_station(obdf, "obs_station_id")
 
-    if pairing_method == "date":
+    if exact_windows:
+        obs_keys = ["station_id", "obs_window_start", "obs_window_end"]
+        merged = modeldf.merge(
+            obdf.drop(columns="valid_time").drop_duplicates(obs_keys, keep="last"),
+            left_on=["station_id", "model_window_start", "model_window_end"],
+            right_on=obs_keys,
+            how="inner", validate="many_to_one", suffixes=("_model", "_obs"),
+        )
+        if exact_temperature:
+            merged["pair_date"] = merged.model_window_start.dt.date
+    elif pairing_method == "date":
         model_pair_col = get_model_pair_date_column(element)
         obs_pair_col = get_obs_pair_date_column(element)
 

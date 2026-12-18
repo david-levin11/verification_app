@@ -1,7 +1,7 @@
 # Administrator archive configuration
 
 Archive locations are configured on the machine hosting Streamlit. Visitors cannot
-view or edit these locations through sidebar controls. All four pages use the
+view or edit these locations through sidebar controls. Verification pages use the
 same configuration; browser session values cannot override it.
 
 Create `.streamlit/secrets.toml` in the repository root and launch from that root:
@@ -11,6 +11,7 @@ Create `.streamlit/secrets.toml` in the repository root and launch from that roo
 archive_root = '/path/to/alaska_verification/model'
 refs_root = '/path/to/alaska_verification/derived/refs'
 metadata_path = '/path/to/alaska_verification/metadata/ak_station_metadata.parquet'
+snowfall_events_root = '/path/to/alaska_verification/snowfall_events'
 ```
 
 Windows users can keep their existing Google Drive paths in this same section.
@@ -19,7 +20,10 @@ Do not commit machine-specific secrets; the file is ignored by Git.
 
 `archive_root` contains model-name directories and `obs`. `refs_root` directly
 contains `wind`, `rh`, and `precip6hr` (omit the element from the configured path).
-Metadata may be a Parquet or CSV file supported by the app.
+Metadata may be a Parquet or CSV file supported by the app. The optional
+`snowfall_events_root` contains curated observation CSVs and defaults to
+`snowfall_events/` beside `archive_root`. Visitors can also upload an event CSV
+for the current session.
 
 If not configured, paths default to `model/`, `derived/refs/`, and
 `metadata/ak_station_metadata.parquet` inside the repository. Relative configured

@@ -27,6 +27,8 @@ def home():
           observation cases.
         - **Verification Scorecard** compares available models across a selected
           forecast lead range.
+        - **Snowfall Event Verification** compares QC-reviewed event snowfall with
+          archived snowfall or QPF-derived estimates across forecast runs.
         """
     )
     st.caption("Each analysis page shows archive date coverage before you run. "
@@ -40,4 +42,5 @@ st.navigation([
     st.Page("pages/3_Storm_Zoom.py"),
     st.Page("pages/4_Model_Comparison.py"),
     st.Page("pages/5_Verification_Scorecard.py"),
+    st.Page("pages/6_Snowfall_Verification.py", title="Snowfall Event Verification"),
 ]).run()

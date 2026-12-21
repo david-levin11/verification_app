@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from feedback_form import show_feedback
-from config import (MODELS, EXPERIMENTAL_MODELS, NDFD_EXP_NATIVE, DAILY_EXTREMA, PERCENTILES, CATEGORY_CONFIG, get_available_elements,
+from config import (MODELS, EXPERIMENTAL_MODELS, NDFD_EXP, NDFD_EXP_NATIVE, DAILY_EXTREMA, PERCENTILES, CATEGORY_CONFIG, get_available_elements,
                     comparison_observation_sources, get_element_config, get_pairing_method, is_probabilistic)
 from comparison_loader import load_comparison_data
 from reference_guide import render_reference_guide
@@ -43,18 +43,43 @@ st.caption('Both selections are scored against the same reference on matched tar
 models = [*MODELS, NDFD_EXP_NATIVE]
 
 
-def comparison_model_label(model):
-    return 'NDFD_EXP (native extrema)' if model == NDFD_EXP_NATIVE else model_option_label(model)
+EXPERIMENTAL_MODEL_LABELS = {
+    NDFD_EXP: 'NDFD_EXP (12 h extrema from hourly grids)',
+    NDFD_EXP_NATIVE: 'NDFD_EXP (native extrema from export)',
+}
+DERIVED_EXTREMA = {
+    'maxt': '12 h maximum of hourly temperature',
+    'mint': '12 h minimum of hourly temperature',
+    'minrh': '12 h minimum of hourly RH',
+}
 
 
-def comparison_model_name(model):
-    return 'NDFD_EXP (native extrema)' if model == NDFD_EXP_NATIVE else model_label(model)
+def comparison_model_option_label(model):
+    return EXPERIMENTAL_MODEL_LABELS.get(model, model_option_label(model))
+
+
+def comparison_model_name(model, element):
+    if element in DAILY_EXTREMA:
+        return EXPERIMENTAL_MODEL_LABELS.get(model, model_label(model))
+    return model_label(model)
+
+
+def comparison_element_labels(labels, models):
+    result = labels.copy()
+    for element in DAILY_EXTREMA.intersection(labels):
+        methods = []
+        if NDFD_EXP in models:
+            methods.append(DERIVED_EXTREMA[element])
+        if NDFD_EXP_NATIVE in models:
+            methods.append('native extremum from export')
+        result[element] = ' · '.join([labels[element], *methods])
+    return result
 
 archive_root=configured_paths()['archive_root']
 a_col,b_col=ui.columns(2)
-model_a=a_col.selectbox('Model A (reference)',models,index=models.index('ndfd'),key='compare_model_a', format_func=comparison_model_label)
+model_a=a_col.selectbox('Model A (reference)',models,index=models.index('ndfd'),key='compare_model_a', format_func=comparison_model_option_label)
 models_b = [m for m in models if not m == model_a == 'urma']
-model_b=b_col.selectbox('Model B',models_b,index=models_b.index('nbm'),key='compare_model_b', format_func=comparison_model_label)
+model_b=b_col.selectbox('Model B',models_b,index=models_b.index('nbm'),key='compare_model_b', format_func=comparison_model_option_label)
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model_a,model_b])
 common = [e for e in get_available_elements(model_a) if e in get_available_elements(model_b)
           and (e in DAILY_EXTREMA or comparison_observation_sources(e, model_a, model_b))]
@@ -62,6 +87,7 @@ if not common:
     show_feedback("Model Comparison", dict(model_a=model_a, model_b=model_b))
     st.warning('These models have no configured elements in common.');downloads.stop()
 forecast_coverage, element_labels = forecast_element_choices(archive_root, [model_a, model_b], common, refs_root)
+element_labels = comparison_element_labels(element_labels, (model_a, model_b))
 element = ui.sidebar.selectbox('Shared element', common, key='compare_element', format_func=element_labels.__getitem__)
 cfg = get_element_config(element)
 standard_sources = comparison_observation_sources(element, model_a, model_b)
@@ -81,8 +107,8 @@ obs = ui.sidebar.selectbox('Verification Source',
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
 percentile_a=(a_col.selectbox('Model A point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_a_{element}') if prob_a else None)
 percentile_b=(b_col.selectbox('Model B point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_b_{element}') if prob_b else None)
-label_a=f'A: {comparison_model_name(model_a)}' + (f' p{percentile_a}' if prob_a else '')
-label_b=f'B: {comparison_model_name(model_b)}' + (f' p{percentile_b}' if prob_b else '')
+label_a=f'A: {comparison_model_name(model_a, element)}' + (f' p{percentile_a}' if prob_a else '')
+label_b=f'B: {comparison_model_name(model_b, element)}' + (f' p{percentile_b}' if prob_b else '')
 if model_a==model_b and percentile_a==percentile_b:
     st.info('The models and point forecasts are identical; an offset can still compare different runs.')
 
@@ -244,8 +270,8 @@ if saved!=context:
 element=saved['element'];cfg=get_element_config(element)
 model_a,model_b=saved['model_a'],saved['model_b']
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
-label_a='A: '+comparison_model_name(model_a)+(f' p{saved["percentile_a"]}' if prob_a else '')
-label_b='B: '+comparison_model_name(model_b)+(f' p{saved["percentile_b"]}' if prob_b else '')
+label_a='A: '+comparison_model_name(model_a, element)+(f' p{saved["percentile_a"]}' if prob_a else '')
+label_b='B: '+comparison_model_name(model_b, element)+(f' p{saved["percentile_b"]}' if prob_b else '')
 for message in result['warnings']:downloads.issue(message)
 diag=result['diagnostics']
 if crosswalk := result.get('crosswalk'):
@@ -375,11 +401,11 @@ with prob_tab:
         if not(prob_a and prob_b):
             st.info('Only one model provides a probability distribution. The point forecasts are compared above; probability diagnostics below describe that model alone.')
         ptable=[]
-        for label,summary,prob in [('A: '+comparison_model_name(model_a),result['summary_a'],prob_a),('B: '+comparison_model_name(model_b),result['summary_b'],prob_b)]:
+        for label,summary,prob in [('A: '+comparison_model_name(model_a, element),result['summary_a'],prob_a),('B: '+comparison_model_name(model_b, element),result['summary_b'],prob_b)]:
             if prob:ptable.append({'Model':label,'Probability cases':summary.get('n_prob',0),
                 'Brier score':summary.get('brier_score',np.nan),'Reliability error':summary.get('reliability_error',np.nan)})
         downloads.add(pd.DataFrame(ptable),hide_index=True, name='Probability scores')
-        fig=plot_probability_comparison(pairs,element,saved['threshold'],saved['operator'],'A: '+comparison_model_name(model_a),'B: '+comparison_model_name(model_b),prob_a,prob_b)
+        fig=plot_probability_comparison(pairs,element,saved['threshold'],saved['operator'],'A: '+comparison_model_name(model_a, element),'B: '+comparison_model_name(model_b, element),prob_a,prob_b)
         render_chart(fig, 'model comparison reliability plot')
         st.caption('Both probabilistic models use the intersection of valid probability cases. '+probability_description('refs' in [model_a,model_b])+' Reliability error uses 10% probability bins.')
     else:st.info('Neither selected model/element provides archived probability distributions.')

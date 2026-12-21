@@ -120,7 +120,16 @@ def test_model_comparison_page_runs_across_experimental_gaps(tmp_path):
     app.run()
     app.selectbox(key='compare_model_a').set_value('ndfd_exp').run()
     assert not app.exception
-    assert any(label.startswith('maxt') for label in app.selectbox(key='compare_element').options)
+    for key in ('compare_model_a', 'compare_model_b'):
+        assert 'NDFD_EXP (12 h extrema from hourly grids)' in app.selectbox(key=key).options
+        assert 'NDFD_EXP (native extrema from export)' in app.selectbox(key=key).options
+    assert any(label.startswith('maxt') and '12 h maximum of hourly temperature' in label
+               for label in app.selectbox(key='compare_element').options)
+    app.selectbox(key='compare_model_a').set_value('ndfd_exp_native').run()
+    assert not app.exception
+    assert any(label.startswith('maxt') and 'native extremum from export' in label
+               for label in app.selectbox(key='compare_element').options)
+    app.selectbox(key='compare_model_a').set_value('ndfd_exp').run()
     app.selectbox(key='compare_element').set_value('wind').run()
     app.text_input(key='compare_stations').set_value('A')
     app.date_input(key='compare_start').set_value(date(2026, 6, 8))

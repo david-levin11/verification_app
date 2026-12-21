@@ -467,8 +467,9 @@ model or using experimental NDFD as Model A.
 MaxT dates refer to the 12Z start of the 12Z–00Z UTC window. MinT dates refer
 to the 00Z start of the 00Z–12Z UTC window. Both products require observations
 with adequate archived coverage and matching start and end times. Model Comparison offers **Align by verification date** for MaxT, MinT, and
-MinRH. Select **ndfd_exp** for derived extrema or **NDFD_EXP (native extrema)**
-for the original periods. Use the alignment option to compare either against operational NDFD or NBM using
+MinRH. Select **NDFD_EXP (12 h extrema from hourly grids)** for derived extrema
+or **NDFD_EXP (native extrema from export)** for the original periods. Use the
+alignment option to compare either against operational NDFD or NBM using
 the same observation from `obs`, `obs_exp`, or `obs_12hr`. Forecast
 initialization offset and reference tolerance still apply. Forecast and
 observation windows may differ, and paired downloads keep their archived

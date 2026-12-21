@@ -12,6 +12,7 @@ from config import (MODELS, PERCENTILES, get_available_elements, get_available_o
                     get_element_config, get_pairing_method, is_probabilistic)
 from data_downloads import DataDownloads
 from feedback_form import show_feedback
+from experimental_labels import extrema_element_label, extrema_model_label
 from forecast_archive import probability_description, refs_root_control
 from page_controls import PageControls
 from refs_members import MEMBER_CYCLE_CAPTION, REFS_MEMBERS, model_label
@@ -28,7 +29,12 @@ st.caption('Compare models for one element, verification period, and forecast le
 paths = configured_paths()
 model_fields = {model: get_available_elements(model) for model in MODELS if model != 'urma'}
 fields = list(dict.fromkeys(field for available in model_fields.values() for field in available))
-element = ui.sidebar.selectbox('Element', fields, format_func=lambda field: get_element_config(field)['label'])
+field_labels = {
+    field: extrema_element_label(get_element_config(field)['label'], field,
+                                 [model for model, elements in model_fields.items() if field in elements])
+    for field in fields
+}
+element = ui.sidebar.selectbox('Element', fields, format_func=field_labels.__getitem__)
 cfg = get_element_config(element)
 source_choices = list(dict.fromkeys(
     source for model, elements in model_fields.items() if element in elements
@@ -55,7 +61,7 @@ available = [model for model, source in forecasts.items()
              if any(low.date() <= end and start <= high.date() for low, high in source.spans)]
 models = ui.multiselect('Models with archive coverage in this period', available,
                        default=[model for model in available if model not in REFS_MEMBERS],
-                       format_func=model_label, key=f'models_{element}')
+                       format_func=lambda model: extrema_model_label(model, element), key=f'models_{element}')
 if any(model in REFS_MEMBERS for model in models):
     st.caption(MEMBER_CYCLE_CAPTION + ' The scorecard CSV includes the original source lead range.')
 if not available:

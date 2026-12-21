@@ -291,3 +291,50 @@ def test_date_alignment_allows_different_mint_and_minrh_endpoints(element, exper
     assert pairs.a_window_end.tolist() == [exp_end]
     assert pairs.b_window_end.tolist() == [op_end]
     assert pairs.obs_window_end.tolist() == [obs_end]
+
+
+@pytest.mark.parametrize(('page', 'model_key', 'element_key', 'native_available'), [
+    ('1_Map_Explorer.py', 'map_ui_model', 'map_ui_element', True),
+    ('2_Aggregate_Verification.py', 'aggregate_ui_model', 'aggregate_ui_element', True),
+    ('3_Storm_Zoom.py', 'storm_Model', 'storm_Element', False),
+])
+def test_experimental_extrema_labels_on_single_model_pages(tmp_path, page, model_key, element_key,
+                                                         native_available):
+    from streamlit.testing.v1 import AppTest
+
+    script = Path(__file__).parents[1] / 'web_app' / 'pages' / page
+    app = AppTest.from_file(str(script), default_timeout=20)
+    app.secrets['local'] = dict(archive_root=str(tmp_path))
+    app.run()
+    app.selectbox(key=model_key).set_value('ndfd_exp').run()
+    assert not app.exception
+    options = app.selectbox(key=element_key).options
+    assert any('12 h maximum of hourly temperature' in label for label in options)
+    assert any('12 h minimum of hourly temperature' in label for label in options)
+    assert any('12 h minimum of hourly RH' in label for label in options)
+    assert any('native extremum from export' in label for label in options) == native_available
+
+
+def test_scorecard_labels_native_and_derived_experimental_extrema(tmp_path):
+    from streamlit.testing.v1 import AppTest
+
+    start = pd.Timestamp('2026-06-01 14:00')
+    end = pd.Timestamp('2026-06-02 05:00')
+    write_archive(tmp_path, 'ndfd_exp', 'maxt_native', '2026_06', [
+        exp_row('2026-06-01', end, maxt=55., window_start=start, window_end=end)
+    ])
+    write_archive(tmp_path, 'obs_exp', 'maxt', '2026_06', [
+        dict(stid='A', window_start=start, window_end=end, tmax=54., coverage_ok=True)
+    ])
+    script = Path(__file__).parents[1] / 'web_app' / 'pages' / '5_Verification_Scorecard.py'
+    app = AppTest.from_file(str(script), default_timeout=20)
+    app.secrets['local'] = dict(archive_root=str(tmp_path))
+    app.run()
+    elements = app.selectbox(key='scorecard_Element')
+    assert any('NDFD_EXP: 12 h maximum of hourly temperature' in label for label in elements.options)
+    assert any('native extremum from export' in label for label in elements.options)
+    elements.set_value('maxt_native').run()
+    assert not app.exception
+    assert app.multiselect(key='scorecard_models_maxt_native').options == [
+        'NDFD_EXP (native extrema from export)'
+    ]

@@ -11,6 +11,7 @@ import streamlit as st
 from config import (get_element_config, get_percentile_columns, is_probabilistic,
                     EXPERIMENTAL_MODELS, OBS_SOURCES, forecast_archive_location,
                     get_obs_filter_time_column, observation_archive_element)
+from experimental_labels import extrema_element_label
 from forecast_archive import refs_archive_root
 from forecast_targets import NBM_MODELS, forecast_target_column
 from page_controls import set_page_value
@@ -155,6 +156,7 @@ def forecast_element_choices(root, models, elements, refs_root=None):
     for element, sources in by_element.items():
         missing = list(dict.fromkeys(model_label(source.model) for source in sources if not source.spans))
         label = get_element_config(element)['label'] if element == 'temp2m' else element
+        label = extrema_element_label(label, element, models)
         labels[element] = f'{label} (no archive found for {", ".join(missing)})' if missing else label
     return by_element, labels
 

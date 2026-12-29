@@ -1,5 +1,5 @@
 """Verify curated event snowfall against archived point forecasts."""
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -13,7 +13,9 @@ import streamlit as st
 
 from archive_paths import configured_paths
 from chart_downloads import figure_png, render_chart
-from color_scales import color_mapping, render_colorbar
+from color_scales import color_mapping, render_colorbar, scale_controls, clipping_caption
+from page_controls import PageControls
+from time_controls import hour_select, archive_time_label
 from comparison_plots import station_map_view
 from config import PERCENTILES
 from data_downloads import DataDownloads
@@ -27,17 +29,23 @@ from storm_visuals import map_colorbar, map_colormap
 
 
 def run_label(row):
-    return (f'{row["product"]} | Init {row.init_time:%b %d %H:%M}Z | '
-            f'F{row.actual_lead_hours:g} | Ends {row.forecast_end:%b %d %H:%M}Z')
+    return (f"{row['product']} | Init {archive_time_label(row.init_time, '%b %d')} | "
+            f"F{row.actual_lead_hours:g} | Ends {archive_time_label(row.forecast_end, '%b %d')}")
 
 
-def event_map(reports, cases, product=None):
+def event_map(reports, cases, duration, product=None):
     map_cases = (cases[['csv_row', 'forecast_in', 'error_in']] if not cases.empty
                  else pd.DataFrame(columns=['csv_row', 'forecast_in', 'error_in']))
     data = reports.merge(map_cases, on='csv_row', how='left')
     errors = data.error_in.dropna()
-    bound = max(0.1, float(errors.abs().max())) if not errors.empty else 0.1
+    # Use the same standard scale as other snowfall maps (2 in per 6 h),
+    # including events whose duration is not a native archive element.
+    bound = 2 * duration / 6
     limits = (-bound, bound)
+    if not errors.empty:
+        limits = scale_controls(PageControls(f'snowfall_{duration}'), errors,
+                                'snow6hr', 'error', standard=limits)
+        clipping_caption(errors, limits)
     cmap, norm = color_mapping(limits, map_colormap('error'))
     data['fill_color'] = [list((np.array(cmap(norm(x))) * 255).astype(int))
                           if pd.notna(x) else [130, 140, 150, 220] for x in data.error_in]
@@ -144,15 +152,33 @@ except (ValueError, UnicodeError, pd.errors.ParserError) as exc:
     st.stop()
 
 first, last = dates or (None, None)
-start_col, end_col = st.columns(2)
-start_day = start_col.date_input('Observed event start date (UTC)', first.date() if first else None,
-                                 key=f'start_day_{event_key}')
-start_time = start_col.time_input('Start time (UTC)', first.time() if first else time(), step=timedelta(hours=1),
-                                  key=f'start_time_{event_key}')
-end_day = end_col.date_input('Observed event end date (UTC)', last.date() if last else None,
-                             key=f'end_day_{event_key}')
-end_time = end_col.time_input('End time (UTC)', last.time() if last else time(), step=timedelta(hours=1),
-                              key=f'end_time_{event_key}')
+# Preserve known non-hourly observation windows exactly rather than silently
+# changing the period represented by the snowfall reports.
+off_hour = dates and any(stamp != stamp.floor('h') for stamp in dates)
+use_exact = False
+if off_hour:
+    st.caption(f'CSV observation window: {first:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M} UTC.')
+    use_exact = st.checkbox('Use exact CSV event window', value=True, key=f'exact_window_{event_key}',
+                            help='Uncheck to choose a different window using whole UTC hours.')
+if use_exact:
+    event_start, event_end = first, last
+else:
+    # Round outward only for the defaults of a manually selected window.
+    first_hour = first.floor('h') if first is not None else None
+    last_hour = last.ceil('h') if last is not None else None
+    start_col, end_col = st.columns(2)
+    start_day = start_col.date_input('Observed event start date (UTC)', first_hour.date() if first_hour is not None else None,
+                                     key=f'start_day_{event_key}')
+    start_time = hour_select(start_col, 'Start time (UTC)', first_hour.time() if first_hour is not None else time(),
+                             key=f'start_hour_{event_key}')
+    end_day = end_col.date_input('Observed event end date (UTC)', last_hour.date() if last_hour is not None else None,
+                                 key=f'end_day_{event_key}')
+    end_time = hour_select(end_col, 'End time (UTC)', last_hour.time() if last_hour is not None else time(),
+                           key=f'end_hour_{event_key}')
+    event_start = pd.Timestamp(datetime.combine(start_day, start_time)) if start_day is not None else None
+    event_end = pd.Timestamp(datetime.combine(end_day, end_time)) if end_day is not None else None
+    if off_hour:
+        st.caption('The manually selected window may differ from the CSV observation period.')
 
 valid = reports.loc[reports.issue.eq('')]
 st.write(f'{len(valid):,} usable reports out of {len(reports):,} · '
@@ -166,11 +192,9 @@ with st.expander('Preview reports'):
                               key=f'exclusions_{event_key}')
 valid = valid.loc[~valid.csv_row.isin(excluded)]
 
-if start_day is None or end_day is None:
+if event_start is None or event_end is None:
     st.info('Enter the UTC event window for this CSV.')
     st.stop()
-event_start = pd.Timestamp(datetime.combine(start_day, start_time))
-event_end = pd.Timestamp(datetime.combine(end_day, end_time))
 if event_end <= event_start:
     st.error('The event end must be after the start.')
     st.stop()
@@ -249,7 +273,7 @@ if pairs.empty:
         st.warning('No reports matched a forecast point within the radius with data from every selected product.')
     else:
         st.warning('No forecast and observation pairs were found for these settings.')
-    event_map(matched if not matched.empty else valid, pairs)
+    event_map(matched if not matched.empty else valid, pairs, duration)
     downloads.stop()
 
 st.subheader('Forecast trends')
@@ -295,7 +319,7 @@ st.caption(f'Forecast window {run.forecast_start:%b %d %H:%M}Z to {run.forecast_
            'Gray markers have no scored pair for this run.')
 if run.assumption:
     st.caption(run.assumption + '.')
-event_map(matched, selected, run["product"] if run.assumption else None)
+event_map(matched, selected, duration, run["product"] if run.assumption else None)
 details = ['csv_row', 'report_name', 'forecast_station', 'match_distance_km',
            'observed_in', 'forecast_in', 'error_in', 'source_element', 'amount_method']
 if selected.forecast_percentile.notna().any():

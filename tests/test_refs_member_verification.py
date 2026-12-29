@@ -103,7 +103,7 @@ def test_refs_member_choices_load_all_verification_pages(tmp_path):
     assert not app.exception and not app.error
     assert app.session_state.storm_result['cases'].model_value.tolist() == [15.]
     app.radio(key='storm_view').set_value('By valid time').run()
-    app.time_input(key='storm_valid_start_time').set_value(TARGET.time())
+    app.selectbox(key='storm_valid_start_time').set_value(TARGET.time())
     next(b for b in app.button if b.label == 'Generate forecast lead trends').click().run()
     assert not app.exception and not app.error
     assert app.session_state.storm_lead_result[1].forecast_hour.tolist() == [6]

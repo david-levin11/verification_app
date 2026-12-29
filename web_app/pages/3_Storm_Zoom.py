@@ -5,6 +5,7 @@ downloads = DataDownloads('storm')
 from archive_paths import configured_paths
 from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from datetime import time
+from time_controls import hour_select, archive_time_label
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -140,8 +141,8 @@ if by_valid_time:
     if daily:
         start, end = first_date, last_date
     else:
-        first_hour = left.time_input('Valid time (UTC)', time(12), step=60, key='valid_start_time')
-        last_hour = (right.time_input('End valid time (UTC)', time(23, 59), step=60, key='valid_end_time')
+        first_hour = hour_select(left, 'Valid time (UTC)', time(12), key='valid_start_time')
+        last_hour = (hour_select(right, 'End valid time (UTC)', time(23), key='valid_end_time')
                      if window == 'Valid-time window' else first_hour)
         start, end = pd.Timestamp.combine(first_date, first_hour), pd.Timestamp.combine(last_date, last_hour)
     can_run = preflight(sources, first_date, last_date)
@@ -314,7 +315,7 @@ left,right=ui.columns(2)
 valid_times=[pd.Timestamp(t) for t in cases.target_time.drop_duplicates().sort_values()]
 valid=left.selectbox('Snapshot forecast date' if daily else 'Snapshot valid time',valid_times,key=f'storm_valid_{result["generation"]}',
     format_func=(lambda t: temperature_snapshot_label(t,cases,saved['element'])) if daily else
-    (lambda t: f'{pd.Timestamp(t):%Y-%m-%d %H:%M} UTC (+{(pd.Timestamp(t)-result["init"]).total_seconds()/3600:g} h)'))
+    (lambda t: f'{archive_time_label(t)} (+{(pd.Timestamp(t)-result["init"]).total_seconds()/3600:g} h)'))
 snapshot=cases[cases.target_time.eq(valid)].copy()
 station_options=sorted(cases.station_id.unique().tolist())
 if st.session_state.get('storm_detail_station') not in station_options:

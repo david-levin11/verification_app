@@ -110,7 +110,9 @@ def test_scorecard_and_storm_valid_time_run_from_archives(tmp_path):
     app.radio(key='storm_view').set_value('By valid time').run()
     app.multiselect(key='storm_specific_sites').set_value([])
     app.text_input(key='storm_specific_station_ids').set_value('pags, PAGS').run()
-    assert app.time_input(key='storm_valid_start_time').value == time(12)
+    assert app.selectbox(key='storm_valid_start_time').value == time(12)
+    assert app.selectbox(key='storm_valid_start_time').options == [f'{hour:02d}Z' for hour in range(24)]
+    assert not app.time_input
     next(button for button in app.button if button.label == 'Generate forecast lead trends').click().run()
     assert not app.exception and not app.error
     request, cases, _ = app.session_state.storm_lead_result
@@ -124,6 +126,8 @@ def test_scorecard_and_storm_valid_time_run_from_archives(tmp_path):
 
     app.selectbox(key='storm_Model').set_value('nbmqmd').run()
     app.radio(key='storm_valid_period').set_value('Valid-time window').run()
+    assert app.selectbox(key='storm_valid_end_time').value == time(23)
+    assert app.selectbox(key='storm_valid_end_time').options == [f'{hour:02d}Z' for hour in range(24)]
     next(button for button in app.button if button.label == 'Generate forecast lead trends').click().run()
     assert not app.exception and not app.error
     app.selectbox(key='storm_lead_metric').set_value('brier_score').run()

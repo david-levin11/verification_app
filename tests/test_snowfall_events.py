@@ -251,7 +251,24 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
         for shift in (0, 6, 12, 18)
     ])
     import chart_downloads
+    import station_map
+    import storm_visuals
 
+    map_calls, legend_limits = [], []
+    original_map = station_map._station_map
+    original_colorbar = storm_visuals.map_colorbar
+
+    def capture_map(**kwargs):
+        map_calls.append(kwargs)
+        return original_map(**kwargs)
+
+    def capture_legend(metric, limits, *args, **kwargs):
+        fig = original_colorbar(metric, limits, *args, **kwargs)
+        legend_limits.append(fig.axes[0].get_xlim())
+        return fig
+
+    monkeypatch.setattr(station_map, '_station_map', capture_map)
+    monkeypatch.setattr(storm_visuals, 'map_colorbar', capture_legend)
     spread_panels = []
     render_chart = chart_downloads.render_chart
 
@@ -267,7 +284,8 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
     events = tmp_path / 'events'
     events.mkdir()
     (events / 'Anchorage_Snowfall_Valid_202611181730_202611191800.csv').write_text(
-        'stationname,Lat,Lon,snowfall,ObType\nAnchorage report,61.0,-149.0,7,LSR\n')
+        'stationname,Lat,Lon,snowfall,ObType\nAnchorage report,61.0,-149.0,7,LSR\n'
+        'Unmatched report,64.0,-149.0,2,LSR\n')
     metadata = tmp_path / 'stations.csv'
     metadata.write_text('station_id,latitude,longitude\nA,61,-149\n')
     entrypoint = Path(__file__).resolve().parents[1] / 'web_app' / 'app.py'
@@ -277,10 +295,17 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
     app.run()
     app.switch_page('pages/6_Snowfall_Verification.py').run()
     assert not app.exception
-    times = {field.label: field for field in app.time_input}
-    assert times['Start time (UTC)'].proto.step == times['End time (UTC)'].proto.step == 3600
-    assert times['Start time (UTC)'].value == time(17, 30)
+    exact = next(box for box in app.checkbox if box.label == 'Use exact CSV event window')
+    assert exact.value
+    exact.set_value(False).run()
+    times = {field.label: field for field in app.selectbox}
+    for label in ('Start time (UTC)', 'End time (UTC)'):
+        assert times[label].options == [f'{hour:02d}Z' for hour in range(24)]
+    assert times['Start time (UTC)'].value == time(17)
     assert times['End time (UTC)'].value == time(18)
+    times['Start time (UTC)'].set_value(time(18)).run()
+    next(box for box in app.checkbox if box.label == 'Use exact CSV event window').set_value(True).run()
+    assert not app.time_input
     next(box for box in app.selectbox if box.label == 'Forecast percentile for scores').set_value('90').run()
     run = next(button for button in app.button if button.label == 'Run snowfall verification')
     run.click().run()
@@ -288,6 +313,8 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
     assert any(item.value == 'Forecast trends' for item in app.subheader)
     scores = next(item.value for item in app.dataframe if 'bias_in' in item.value.columns)
     assert scores.bias_in.tolist() == [5, 1]
+    assert scores.observed_start_utc.iloc[0] == pd.Timestamp('2026-11-18 17:30')
+    assert scores.observed_end_utc.iloc[0] == end
     spread = next(item.value for item in app.dataframe if 'spread_position' in item.value.columns)
     assert spread.spread_position.tolist() == ['p40.0 (interpolated)']
     assert any(item.value == 'Forecast spread by lead time' for item in app.subheader)
@@ -297,7 +324,29 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
         ('NBM snowfall', ['Observed (7 in)', 'p10', 'p50', 'p90']),
         ('NDFD snowfall', ['Observed (7 in)', 'Forecast']),
     ]
-    next(box for box in app.selectbox if box.label == 'Forecast run').set_value(1).run()
+    assert legend_limits[-1] == (-8., 8.)
+    original_records = map_calls[-1]['records']
+    assert len(original_records) == 2
+    assert original_records[1]['fill_color'] == [130, 140, 150, 220]
+    assert map_calls[-1]['colorbar_png']
+    mode = next(box for box in app.selectbox if box.label == 'Color scale')
+    mode.set_value('Fit to data').run()
     assert not app.exception
+    assert legend_limits[-1] == (-5., 5.)
+    next(box for box in app.selectbox if box.label == 'Color scale').set_value('Custom').run()
+    next(field for field in app.number_input if field.label == 'Color limit ± (in)').set_value(2.).run()
+    assert not app.exception
+    assert legend_limits[-1] == (-2., 2.)
+    custom_records = map_calls[-1]['records']
+    assert custom_records[0]['fill_color'] != original_records[0]['fill_color']
+    assert custom_records[0]['tooltip_lines'] == original_records[0]['tooltip_lines']
+    assert custom_records[1] == original_records[1]
+    assert any('above the color limits' in item.value for item in app.caption)
+    assert next(item.value for item in app.dataframe if 'bias_in' in item.value.columns).equals(scores)
+    run_picker = next(box for box in app.selectbox if box.label == 'Forecast run')
+    assert all(':00' not in option for option in run_picker.options)
+    run_picker.set_value(1).run()
+    assert not app.exception
+    assert legend_limits[-1] == (-2., 2.)
     assert len(spread_panels) == 2
     assert any(item.value == 'Forecast spread by lead time' for item in app.subheader)

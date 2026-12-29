@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from chart_downloads import render_chart
+from time_controls import archive_time_label
 from color_scales import scale_units
 from comparison import METRIC_LABELS, POINT_METRICS, PROB_METRICS
 from config import get_element_config, get_percentile_columns, get_pairing_method, is_probabilistic
@@ -144,7 +145,8 @@ def render_valid_time_storm(context, metadata, can_run, ui, downloads):
     station_cases = pairs.loc[pairs.station_id.eq(station)]
     targets = sorted(station_cases.target_time.unique())
     target = right.selectbox('Trend valid date' if daily else 'Trend valid time', targets,
-                             format_func=lambda time: pd.Timestamp(time).strftime(date_format), key='trend_target')
+                             format_func=(lambda time: pd.Timestamp(time).strftime('%Y-%m-%d')) if daily
+                             else archive_time_label, key='trend_target')
     selected = station_cases.loc[station_cases.target_time.eq(target)]
     if selected.model_value.notna().any():
         render_chart(plot_station_trend(selected, element, label, station, pd.Timestamp(target), daily),

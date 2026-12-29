@@ -65,8 +65,8 @@ Archives and administrator-configured data paths are not changed by these contro
 
 ## Map color scales
 
-Verification Overview, Model Comparison station differences, and Storm Zoom spatial
-snapshots offer **Standard**, **Fit to data**, and **Custom** under **Map color
+Verification Overview, Model Comparison station differences, Storm Zoom spatial
+snapshots, and Snowfall Event Verification run-detail maps offer **Standard**, **Fit to data**, and **Custom** under **Map color
 scale**. Standard uses fixed ranges by element/metric; Fit to data uses robust
 95th-percentile limits (5th–95th for forecast/observed values). Custom accepts a
 symmetric ± limit for signed metrics and minimum/maximum limits otherwise.
@@ -77,6 +77,7 @@ These controls recolor existing results without rerunning archive queries.
 | --- | --- | --- |
 | 6-hour precipitation | ±0.25 in | 0–0.50 in |
 | 24-hour precipitation | ±0.50 in | 0–1.00 in |
+| Snowfall (per 6 hours of accumulation) | ±2 in | 0–4 in |
 | Maximum/minimum temperature | ±5°F | 0–10°F |
 | RH/minimum RH | ±10 percentage points | 0–20 percentage points |
 | Wind/gust | ±5 kt | 0–10 kt |
@@ -107,7 +108,10 @@ Open **Snowfall Event Verification** and choose a curated CSV from the configure
 event archive or upload one. Legacy exports work directly using `Lat`, `Lon`, and
 `snowfall` (inches). Confirm the observed UTC window. The app can populate it from
 `event_start_utc` and `event_end_utc`, or from a filename ending in
-`_Valid_YYYYMMDDHHMM_YYYYMMDDHHMM.csv`.
+`_Valid_YYYYMMDDHHMM_YYYYMMDDHHMM.csv`. Manual time dropdowns contain only
+whole UTC hours (00Z–23Z). If the CSV specifies a non-hourly window, **Use
+exact CSV event window** preserves it by default; uncheck to select a different
+whole-hour window.
 
 Select an accumulation duration and forecast products. Each run uses a native
 accumulation or a complete sequence of archived intervals from the same
@@ -130,7 +134,11 @@ eligible. LSRs match by coordinates within the selected radius. The report previ
 unmatched reports, distances, and reports sharing a forecast location. Trends
 show bias, MAE, or RMSE by forecast lead. Shared samples use the same report rows
 across all runs with pairs. Run detail includes the signed error map and actual
-accumulation window.
+accumulation window. The **Map color scale** controls use inches and a
+symmetric error range; Standard scales with the accumulation duration, Fit to
+data adapts to the selected run, and Custom accepts a fixed ± limit. The same
+limits apply to the map markers, colorbar, and map screenshot. Gray markers
+without a scored forecast remain unchanged.
 
 ## Verification Scorecard and Storm Zoom trends
 
@@ -149,7 +157,7 @@ probability sample among models with usable event probabilities when shared
 cases are selected.
 
 In Storm Zoom, choose **By valid time** to score every archived forecast valid
-at a single UTC time or in a UTC window. The chart runs from the longest to the
+at a single UTC hour or in a UTC window with whole-hour endpoints. The chart runs from the longest to the
 shortest archived lead and shows the pair count at each point. The station view
 shows how the point forecast and, where available, the event probability
 changed for one station and valid time.

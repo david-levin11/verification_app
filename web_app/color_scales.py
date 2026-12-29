@@ -81,10 +81,11 @@ def standard_bounds(element, metric, difference=False, values=()):
     return physical
 
 
-def scale_controls(ui, values, element, metric, difference=False):
+def scale_controls(ui, values, element, metric, difference=False, *, standard=None):
     """Page-local controls return the single set of limits used by map and legend."""
     import streamlit as st
-    standard = standard_bounds(element, metric, difference, values)
+    if standard is None:
+        standard = standard_bounds(element, metric, difference, values)
     key = f'color_{element}_{metric}_{difference}'
     units = scale_units(element, metric, difference)
     with ui.expander('Map color scale', expanded=False):

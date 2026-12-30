@@ -1,4 +1,5 @@
 """Preflight date coverage from Parquet footers; never load full archives on startup."""
+from aprfc_observations import aprfc_schema_issue
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -51,7 +52,7 @@ def footer(path, size, modified_ns):
 
 def coverage(root, model, element, refs_root=None):
     result=Coverage(model,element)
-    obs=model in ['obs','urma'];cfg=get_element_config(element)
+    obs=model in ['obs','urma','aprfc'];cfg=get_element_config(element)
     member = REFS_MEMBERS.get(model)
     source_model = member.source if member else model
     sources=['wind'] if model=='refs' and element=='gust' else [element,'wind'] if element=='gust' else [element]
@@ -66,7 +67,12 @@ def coverage(root, model, element, refs_root=None):
             try:
                 stat=path.stat();names,stats,rows=footer(str(path),stat.st_size,stat.st_mtime_ns)
                 if not rows:continue
-                expected=(cfg['obs_value_candidates'] if obs else
+                if model == 'aprfc':
+                    issue = aprfc_schema_issue(names)
+                    if issue:
+                        result.issues.append(f'{path.name}: {issue}')
+                        continue
+                expected=(['verification_precip_total'] if model == 'aprfc' else cfg['obs_value_candidates'] if obs else
                           list(get_percentile_columns(element).values()) if is_probabilistic(model,element) else cfg['model_value_candidates'])
                 if model=='refs':expected=expected+['p5','p50','p95']
                 if member and member.source == 'rrfsens' and 'member_id' not in names:

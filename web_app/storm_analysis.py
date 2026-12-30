@@ -1,4 +1,5 @@
 """Single-run storm diagnostics using shared point and daily-date matching."""
+from aprfc_observations import APRFC_PROVENANCE_COLUMNS, prepare_aprfc_observations
 import numpy as np
 import pandas as pd
 from comparison import prepare_forecasts
@@ -59,6 +60,8 @@ def build_storm_cases(model_frame, observations, model, obs_source, element,
         prepared['model_window_end'] = prepared.valid_time
         prepared['model_window_start'] = prepared.valid_time - pd.Timedelta(hours=accum_hours)
     reports = observations.copy()
+    if obs_source == 'aprfc' and not reports.empty:
+        reports, _ = prepare_aprfc_observations(reports, element)
     if not reports.empty:
         if 'valid_time' not in reports and get_obs_time_column(element) in reports:
             reports['valid_time'] = reports[get_obs_time_column(element)]
@@ -69,6 +72,8 @@ def build_storm_cases(model_frame, observations, model, obs_source, element,
                                       percentile, tolerance) if not reports.empty else pd.DataFrame())
     columns = ['station_id', 'init_time', 'valid_time', 'obs_value', 'obs_valid_time',
                'obs_time_offset_minutes', 'obs_station_id']
+    if obs_source == 'aprfc':
+        columns.extend(APRFC_PROVENANCE_COLUMNS)
     if accum_hours is not None and not pairs.empty:
         columns.extend(['obs_window_start', 'obs_window_end'])
     if element=='minrh' and not pairs.empty:

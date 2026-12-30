@@ -1,3 +1,4 @@
+from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary, observation_source_label
 from chart_downloads import figure_png, render_chart
 from data_downloads import DataDownloads
 downloads = DataDownloads('storm')
@@ -86,7 +87,7 @@ if compare_enabled:
         offset_hours=ui.sidebar.number_input('B initialization offset (hours)',value=0.,step=1.,key='storm_offset_hours')
         reference_hours=ui.sidebar.number_input('Reference-time tolerance (hours)',min_value=0.,value=1.,step=.25,key='storm_reference_hours')
         st.sidebar.caption('B initialization = A initialization + offset. A negative offset uses an earlier B run. One nearest available B run is selected within tolerance. Scores use shared targets and the same matched observation.')
-obs = ui.sidebar.selectbox('Verification Source', get_available_obs_sources(element, model, model_b))
+obs = ui.sidebar.selectbox('Verification Source', get_available_obs_sources(element, model, model_b), format_func=observation_source_label)
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model,model_b])
 if model in REFS_MEMBERS or model_b in REFS_MEMBERS:
     st.caption(MEMBER_TIMING_CAPTION)
@@ -98,6 +99,9 @@ operator = ui.sidebar.selectbox('Event direction', operators,
 if daily:
     minutes=0
     st.sidebar.caption('Daily temperature observations match the forecast date. Reporting-time tolerance does not apply; the observed measurement windows appear in the results.')
+elif obs == 'aprfc':
+    minutes = 0
+    st.sidebar.caption(APRFC_MATCH_CAPTION)
 elif obs == 'urma':
     minutes = 0
     st.sidebar.caption('URMA matches the exact valid time at each site.')
@@ -273,7 +277,10 @@ accumulation=cfg.get('accum_hours') is not None
 if daily:cfg['units']='°F'
 spread_units='percentage points' if saved['element'] in ['rh','minrh'] else cfg['units']
 probabilistic=is_probabilistic(saved['model'],saved['element'])
-for message in result['warnings']:downloads.issue(message)
+for message in result['warnings']:
+    if (qc_summary := aprfc_qc_summary(message)):
+        st.caption(qc_summary)
+    downloads.issue(message)
 comparing=saved.get('compare_enabled',False)
 shared=result.get('shared',pd.DataFrame())
 if comparing:
@@ -304,6 +311,8 @@ if comparing:
             file_name=f'storm_comparison_{saved["model"]}_{saved["model_b"]}_{saved["element"]}.csv',mime='text/csv')
 if daily:
     matching_label = 'matched by window start date'
+elif saved['obs'] == 'aprfc':
+    matching_label = 'matched to eligible APRFC QC gauges on exact six-hour UTC windows'
 elif saved['obs'] == 'urma':
     matching_label = 'matched to exact URMA valid times'
 else:

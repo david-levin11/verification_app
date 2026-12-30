@@ -1,3 +1,4 @@
+from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary
 from chart_downloads import render_chart
 from data_downloads import DataDownloads
 downloads = DataDownloads('aggregate')
@@ -140,6 +141,8 @@ if st.button("Run Selected-Site Verification", type="primary", disabled=not cont
             )
 
             if message:
+                if obs == "aprfc" and (qc_summary := aprfc_qc_summary(message)):
+                    st.caption(qc_summary)
                 fatal_markers = [
                     "Data Missing",
                     "Database error",
@@ -253,6 +256,8 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
         "station_list": station_list,
     }
 
+    if result_context.get('obs') == 'aprfc':
+        st.caption(APRFC_MATCH_CAPTION)
     if result_context.get('element') == 'gust' and st.session_state.get('aggregate_gust_coverage'):
         st.caption(st.session_state['aggregate_gust_coverage'])
     show_wind_subset(result_context, st.session_state.get('aggregate_wind_counts'))

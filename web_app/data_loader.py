@@ -1,3 +1,4 @@
+from aprfc_observations import load_aprfc_observations
 import duckdb
 import pandas as pd
 from minrh import prepare_minrh
@@ -16,7 +17,7 @@ LOCAL_ARCHIVE_ROOT = PROJECT_ROOT / "model"
 
 def generate_monthly_paths(root, model, element, start_date, end_date):
     files, missing, _ = resolve_archive_paths(root, model, element, start_date, end_date,
-                                              observation=model in ['obs', 'urma'])
+                                              observation=model in ['obs', 'urma', 'aprfc'])
     return files, missing
 
 def fetch_data(
@@ -71,7 +72,7 @@ def fetch_data(
             raise ValueError('Invalid forecast lead range')
     if tolerance < pd.Timedelta(0):
         raise ValueError("Observation time tolerance must be non-negative")
-    padding = tolerance if obs != "urma" and get_pairing_method(element) == "time" else pd.Timedelta(0)
+    padding = tolerance if obs not in {"urma", "aprfc"} and get_pairing_method(element) == "time" else pd.Timedelta(0)
     obs_query_start = query_start - padding
     obs_query_end = query_end + padding
     target_sql = forecast_target_sql(model, element)
@@ -275,7 +276,12 @@ def fetch_data(
     ob_params = [obfiles] + query_stations + [obs_query_start, obs_query_end]
 
     try:
-        obdf = con.execute(obquery, ob_params).df()
+        if obs == "aprfc":
+            obdf, note = load_aprfc_observations(con, obfiles, query_stations, obs_query_start, obs_query_end, element)
+            if note:
+                warnings.append(note)
+        else:
+            obdf = con.execute(obquery, ob_params).df()
 
     except Exception as e:
         error_msg = str(e)
@@ -292,7 +298,7 @@ def fetch_data(
         return modeldf, pd.DataFrame(), f"Observation Database error: {e}"
 
     if obdf.empty:
-        return modeldf, pd.DataFrame(), "No observation data found for these parameters."
+        return modeldf, pd.DataFrame(), "No observation data found for these parameters. " + " ".join(warnings)
 
     # ------------------------------------------------------------------
     # 4. Standardize obs schema for pairing.py

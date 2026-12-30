@@ -1,3 +1,4 @@
+from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary, observation_source_label
 from chart_downloads import figure_png, render_chart
 from station_map import comparison_station_map
 from data_downloads import DataDownloads
@@ -53,7 +54,7 @@ if not common:
 forecast_coverage, element_labels = forecast_element_choices(archive_root, [model_a, model_b], common, refs_root)
 element = ui.sidebar.selectbox('Shared element', common, key='compare_element', format_func=element_labels.__getitem__)
 cfg=get_element_config(element)
-obs=ui.sidebar.selectbox('Verification Source',get_available_obs_sources(element, model_a, model_b),key=f'compare_obs_{element}')
+obs=ui.sidebar.selectbox('Verification Source',get_available_obs_sources(element, model_a, model_b),key=f'compare_obs_{element}',format_func=observation_source_label)
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
 percentile_a=(a_col.selectbox('Model A point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_a_{element}') if prob_a else None)
 percentile_b=(b_col.selectbox('Model B point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_b_{element}') if prob_b else None)
@@ -79,8 +80,11 @@ threshold=ui.sidebar.selectbox(f'Event threshold ({cfg["units"]})',cfg['threshol
 operators=['>=','>','<=','<']
 operator=ui.sidebar.selectbox('Event definition',operators,
     index=operators.index(cfg.get('threshold_operator','>=')),key=f'compare_operator_{element}')
-obs_minutes=0 if obs == 'urma' else ui.sidebar.number_input('Observation time tolerance (minutes)',0,180,60,step=5,key='compare_obs_tolerance')
-ui.sidebar.caption('Accumulation durations must agree; the tolerance applies to window endpoints. Daily temperatures use their configured anchor date.')
+obs_minutes=0 if obs in {'urma','aprfc'} else ui.sidebar.number_input('Observation time tolerance (minutes)',0,180,60,step=5,key='compare_obs_tolerance')
+if obs == 'aprfc':
+    ui.sidebar.caption(APRFC_MATCH_CAPTION)
+else:
+    ui.sidebar.caption('Accumulation durations must agree; the tolerance applies to window endpoints. Daily temperatures use their configured anchor date.')
 
 st.subheader('Forecast reference matching')
 if model_a in REFS_MEMBERS or model_b in REFS_MEMBERS:
@@ -211,7 +215,10 @@ model_a,model_b=saved['model_a'],saved['model_b']
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
 label_a='A: '+model_label(model_a)+(f' p{saved["percentile_a"]}' if prob_a else '')
 label_b='B: '+model_label(model_b)+(f' p{saved["percentile_b"]}' if prob_b else '')
-for message in result['warnings']:downloads.issue(message)
+for message in result['warnings']:
+    if (qc_summary := aprfc_qc_summary(message)):
+        st.caption(qc_summary)
+    downloads.issue(message)
 diag=result['diagnostics']
 if crosswalk := result.get('crosswalk'):
     downloads.add(
@@ -227,6 +234,8 @@ else:
     st.caption(f'B offset {saved["offset"]:+g} h, reference tolerance ±{saved["ref_tolerance"]:g} h.')
 if get_pairing_method(element) == 'date':
     st.caption('Daily references match the window start date.')
+elif saved['obs'] == 'aprfc':
+    st.caption(APRFC_MATCH_CAPTION)
 elif saved['obs'] == 'urma':
     st.caption('URMA references match exact valid times.')
 else:

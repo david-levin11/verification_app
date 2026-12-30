@@ -261,7 +261,7 @@ ELEMENT_CONFIG = {
         "accum_hours": 6,
         "label": "6-hour Precipitation",
         "units": "in",
-        "available_obs_sources": ["obs"],
+        "available_obs_sources": ["obs", "aprfc"],
         "obs_time_column": "end_time",
         "model_value_candidates": ["verification_precip_6h", "precip_6h", "precip_accum_6hr", "precip6hr", "precip_accum"],
         "obs_value_candidates": [

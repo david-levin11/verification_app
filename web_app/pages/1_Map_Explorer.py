@@ -1,3 +1,4 @@
+from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary
 from data_downloads import DataDownloads
 downloads = DataDownloads('map')
 from archive_paths import configured_paths
@@ -229,6 +230,8 @@ if st.button("Build Station Metric Map", type="primary", disabled=not controls["
             )
 
             if message:
+                if obs == "aprfc" and (qc_summary := aprfc_qc_summary(message)):
+                    st.caption(qc_summary)
                 fatal_markers = [
                     "Data Missing",
                     "Database error",
@@ -359,6 +362,8 @@ if "station_metrics" in st.session_state:
             "candidate_stations": candidate_stations,
         }
 
+    if result_context.get('obs') == 'aprfc':
+        st.caption(APRFC_MATCH_CAPTION)
     if result_context.get('element') == 'gust' and st.session_state.get('station_gust_coverage'):
         st.caption(st.session_state['station_gust_coverage'])
     show_wind_subset(result_context, st.session_state.get('station_wind_counts'))

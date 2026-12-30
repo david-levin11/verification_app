@@ -17,6 +17,7 @@ rather than element-specific names like wind_speed_kt, precip_accum_6hr, etc.
 
 from __future__ import annotations
 
+from aprfc_observations import APRFC_PROVENANCE_COLUMNS, prepare_aprfc_observations
 import pandas as pd
 from minrh import prepare_minrh
 from forecast_archive import ENSEMBLE_COLUMNS
@@ -257,6 +258,11 @@ def build_verification_pairs(
     if obdf is None or obdf.empty:
         return pd.DataFrame()
 
+    if obs == 'aprfc':
+        obdf, _ = prepare_aprfc_observations(obdf, element)
+        if obdf.empty:
+            return pd.DataFrame()
+
     if element=='minrh':
         modeldf=prepare_minrh(modeldf,model)[0]
         obdf=prepare_minrh(obdf)[0]
@@ -275,6 +281,9 @@ def build_verification_pairs(
     tolerance = pd.Timedelta(obs_time_tolerance)
     if tolerance < pd.Timedelta(0):
         raise ValueError("Observation time tolerance must be non-negative")
+
+    if obs == "aprfc":
+        tolerance = pd.Timedelta(0)
 
     obs_col = get_obs_value_column(
         obdf=obdf,
@@ -323,6 +332,8 @@ def build_verification_pairs(
     # Preserve the actual reporting time, rather than losing it in merge_asof.
     obdf["obs_valid_time"] = obdf["valid_time"]
     optional_obs_cols = [obs_col, "obs_valid_time", "obs_station_id"]
+    if obs == "aprfc":
+        optional_obs_cols.extend(APRFC_PROVENANCE_COLUMNS)
     if element=='minrh':
         optional_obs_cols.extend(c for c in ['coverage_ok','n_obs','max_gap_minutes','first_report','last_report','rh_sensor'] if c in obdf)
     accum_hours = get_element_config(element).get("accum_hours")
@@ -509,10 +520,10 @@ def build_verification_pairs(
             suffixes=("_model", "_obs"),
         )
     else:
-        # A gridded analysis must match the station and analysis timestamp.
-        if obs == "urma":
+        # Exact references must match the station and verification endpoint.
+        if obs in {"urma", "aprfc"}:
             if "station_id" not in obdf:
-                raise ValueError("URMA analysis records require station IDs")
+                raise ValueError("Exact reference records require station IDs")
             obdf = obdf.drop_duplicates(["station_id", "valid_time"], keep="last")
         if "station_id" in obdf.columns and "station_id" in modeldf.columns:
             merged = pd.merge(

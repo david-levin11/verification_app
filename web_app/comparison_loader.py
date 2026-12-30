@@ -1,4 +1,5 @@
 """Read two forecast archives and one observation archive for comparison."""
+from aprfc_observations import load_aprfc_observations
 from datetime import date, datetime
 import duckdb
 import pandas as pd
@@ -22,7 +23,7 @@ def date_bounds(start, end):
 
 def archive_paths(root, model, element, start, end):
     files, missing, _ = resolve_archive_paths(root, model, element, start, end,
-                                              observation=model in ['obs', 'urma'])
+                                              observation=model in ['obs', 'urma', 'aprfc'])
     return files, missing
 
 
@@ -45,7 +46,7 @@ def load_comparison_data(root, model_a, model_b, obs, element, start, end,
     warnings = []
     def query(model, observation=False):
         if observation:
-            padding = tolerance if model != 'urma' and get_pairing_method(element) == 'time' else pd.Timedelta(0)
+            padding = tolerance if model not in {'urma', 'aprfc'} and get_pairing_method(element) == 'time' else pd.Timedelta(0)
             lo, hi = start - padding, end + padding
             read_start = lo
         else:
@@ -63,6 +64,11 @@ def load_comparison_data(root, model_a, model_b, obs, element, start, end,
         with duckdb.connect() as connection:
             # Both aware archive timestamps and naive selection bounds mean UTC.
             connection.execute("SET TimeZone = 'UTC'")
+            if observation and model == 'aprfc':
+                frame, note = load_aprfc_observations(connection, files, stations, lo, hi, element)
+                if note:
+                    warnings.append(note)
+                return frame
             if not observation:
                 register_forecast_archive(connection,files,model,element)
                 source='forecast_archive';params=[]

@@ -14,6 +14,7 @@ from data_loader import fetch_data
 from forecast_archive import probability_description
 from metrics import compute_summary_metrics
 from probability import probability_scores, probability_cases
+from aprfc_observations import APRFC_MATCH_CAPTION, APRFC_PROVENANCE_COLUMNS, aprfc_qc_summary
 from refs_members import REFS_MEMBER_COLUMNS
 from scorecard import valid_time_pairs
 from station_crosswalk import apply_station_crosswalk, resolve_station_crosswalk
@@ -105,6 +106,10 @@ def render_valid_time_storm(context, metadata, can_run, ui, downloads):
         st.info('These trends use the last completed request. Generate them again to apply your changes.')
     if message:
         downloads.add_json({'details': message}, name='Forecast lead archive diagnostics')
+    if saved['obs'] == 'aprfc':
+        st.caption(APRFC_MATCH_CAPTION)
+        if (qc_summary := aprfc_qc_summary(message)):
+            st.caption(qc_summary)
     if pairs.empty:
         st.warning('No archived forecast leads paired with observations for this selection.')
         return
@@ -137,7 +142,8 @@ def render_valid_time_storm(context, metadata, can_run, ui, downloads):
                                threshold=threshold), name='Forecast lead trend scores')
     downloads.add(pairs.filter(items=['station_id', 'source_station_id', 'target_time', 'valid_time',
                   'init_time', 'forecast_hour', 'model_value', 'obs_value', 'obs_valid_time',
-                  'obs_time_offset_minutes', *REFS_MEMBER_COLUMNS]), name='Forecast lead matched cases')
+                  'obs_time_offset_minutes', 'obs_station_id', 'obs_window_start', 'obs_window_end',
+                  *APRFC_PROVENANCE_COLUMNS, *REFS_MEMBER_COLUMNS]), name='Forecast lead matched cases')
 
     st.subheader('Station forecast trend')
     left, right = ui.columns(2)

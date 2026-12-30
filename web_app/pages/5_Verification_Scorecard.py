@@ -1,5 +1,6 @@
 """Rank available models for one field and forecast lead range."""
 
+from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary, observation_source_label
 from pathlib import Path
 
 import pandas as pd
@@ -30,7 +31,7 @@ model_fields = {model: get_available_elements(model) for model in MODELS if mode
 fields = list(dict.fromkeys(field for available in model_fields.values() for field in available))
 element = ui.sidebar.selectbox('Element', fields, format_func=lambda field: get_element_config(field)['label'])
 cfg = get_element_config(element)
-obs = ui.sidebar.selectbox('Verification source', get_available_obs_sources(element))
+obs = ui.sidebar.selectbox('Verification source', get_available_obs_sources(element), format_func=observation_source_label)
 include_members = ui.sidebar.checkbox('Include individual REFS members')
 supported = [model for model, available in model_fields.items()
              if element in available and (include_members or model not in REFS_MEMBERS)]
@@ -70,8 +71,10 @@ operators = ['>=', '>', '<=', '<']
 operator = ui.sidebar.selectbox('Event direction', operators,
                                 index=operators.index(cfg.get('threshold_operator', '>=')),
                                 key=f'operator_{element}')
-minutes = (0 if obs == 'urma' or get_pairing_method(element) == 'date' else
+minutes = (0 if obs in {'urma', 'aprfc'} or get_pairing_method(element) == 'date' else
            ui.sidebar.number_input('Observation tolerance (minutes)', 0, 180, 60, step=5))
+if obs == 'aprfc':
+    st.sidebar.caption(APRFC_MATCH_CAPTION)
 percentile = '50'
 if any(is_probabilistic(model, element) for model in models):
     percentile = ui.sidebar.selectbox('Point forecast percentile', PERCENTILES, index=PERCENTILES.index('50'))
@@ -127,6 +130,12 @@ if context != saved:
     st.info('These results use the last completed request. Build the scorecard again to apply your changes.')
 if messages:
     downloads.add_json(messages, name='Model archive diagnostics')
+if saved['obs'] == 'aprfc':
+    st.caption(APRFC_MATCH_CAPTION)
+    if messages:
+        for name, message in messages.items():
+            if (qc_summary := aprfc_qc_summary(message)):
+                st.caption(f'{model_label(name)}: {qc_summary}')
 if not frames:
     st.warning('No selected model produced matched forecast and observation cases for this request.')
     downloads.stop()
@@ -141,6 +150,8 @@ point, probability = build_scorecards(frames, element, threshold, operator, save
 low_high = 'All archived leads' if saved['lead_range'] is None else f'{saved["lead_range"][0]}–{saved["lead_range"][1]} h leads'
 subtitle = (f'{cfg["label"]}  ·  {saved["start"]:%Y-%m-%d} to {saved["end"]:%Y-%m-%d} UTC  ·  {low_high}\n'
             f'Event {operator} {threshold:g} {cfg["units"]}  ·  {sample_mode}')
+if saved['obs'] == 'aprfc':
+    subtitle += '  ·  APRFC QC gauges'
 if point.n.any():
     render_chart(plot_scorecard(point, SCORECARD_METRICS, 'Point forecast scorecard', 'n',
                                 subtitle), 'Point forecast scorecard')
@@ -154,7 +165,7 @@ st.caption('Each row shows the forecast–observation pair count and actual lead
            'leads at those targets, so counts and lead coverage can differ. Bias is best near 0 and '
            'frequency bias near 1. Frequency bias is forecast events divided by observed events.')
 downloads.add(point.assign(sample=sample_mode, threshold=threshold, operator=operator,
-                           start=saved['start'], end=saved['end'], element=element), name='Point forecast scorecard')
+                           start=saved['start'], end=saved['end'], element=element, observation_source=saved['obs']), name='Point forecast scorecard')
 if not probability.empty:
     if probability.n_prob.any():
         render_chart(plot_scorecard(probability, ['brier_score', 'reliability_error', 'probability_bias_pp'],
@@ -166,6 +177,6 @@ if not probability.empty:
     else:
         st.info('No usable probability cases for this sample and event definition.')
     downloads.add(probability.assign(sample=sample_mode, threshold=threshold, operator=operator,
-                                     start=saved['start'], end=saved['end'], element=element),
+                                     start=saved['start'], end=saved['end'], element=element, observation_source=saved['obs']),
                   name='Event probability scorecard')
 downloads.render()

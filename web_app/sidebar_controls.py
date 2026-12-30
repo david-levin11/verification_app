@@ -1,4 +1,5 @@
 """Consistent controls, with independent durable settings on each page."""
+from aprfc_observations import APRFC_MATCH_CAPTION, observation_source_label
 import pandas as pd
 import streamlit as st
 from page_controls import PageControls, set_page_value
@@ -42,7 +43,7 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
     forecast_coverage, element_labels = forecast_element_choices(archive_root, [model], elements, refs_root)
     element = ui.selectbox('Element', elements, key='ui_element', format_func=element_labels.__getitem__)
     element_cfg = get_element_config(element)
-    obs = ui.selectbox('Verification Source', get_available_obs_sources(element, model), key='ui_obs')
+    obs = ui.selectbox('Verification Source', get_available_obs_sources(element, model), key='ui_obs', format_func=observation_source_label)
     model_is_probabilistic = is_probabilistic(model, element)
     percentile = None
     if model_is_probabilistic:
@@ -88,11 +89,13 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
     threshold_operator = ui.selectbox('Event definition', operators,
         index=operators.index(element_cfg.get('threshold_operator', '>=')), key=f'ui_threshold_operator_{element}',
         help='Applied consistently to forecast values, observations, and probabilities.')
-    tolerance = 0 if obs == 'urma' else ui.number_input('Observation time tolerance (minutes)', min_value=0, max_value=180,
+    tolerance = 0 if obs in {'urma', 'aprfc'} else ui.number_input('Observation time tolerance (minutes)', min_value=0, max_value=180,
         value=60, step=5, key='ui_obs_tolerance_minutes',
         help='Nearest report to the forecast valid time or accumulation endpoint; 0 requires exact matching.')
     obs_time_tolerance = f'{tolerance}min'
-    if obs == 'urma':
+    if obs == 'aprfc':
+        st.sidebar.caption(APRFC_MATCH_CAPTION)
+    elif obs == 'urma':
         st.sidebar.caption('Hourly URMA references match exact valid times.')
     st.sidebar.caption('Daily temperatures use their configured date; accumulation durations must agree.')
     minimum_observed_speed = None

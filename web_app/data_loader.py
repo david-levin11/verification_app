@@ -1,4 +1,4 @@
-from aprfc_mask import MASK_SOURCE, load_and_mask_observations, observation_archive_source
+from aprfc_mask import MASK_SOURCES, load_and_mask_observations, observation_archive_source
 from aprfc_observations import APRFC_ELEMENTS
 from aprfc_observations import load_aprfc_24hr_observations, load_aprfc_observations
 import duckdb
@@ -63,7 +63,7 @@ def fetch_data(
         "Database error", or "Observation Database error" as fatal.
     """
 
-    if obs == MASK_SOURCE and element not in APRFC_ELEMENTS:
+    if obs in MASK_SOURCES and element not in APRFC_ELEMENTS:
         raise ValueError("APRFC masking supports only precip6hr and precip24hr.")
     query_start = pd.Timestamp(start_date)
     query_end = pd.Timestamp(end_date)
@@ -294,9 +294,9 @@ def fetch_data(
                 warnings.append(note)
         else:
             obdf = con.execute(obquery, ob_params).df()
-            if obs == MASK_SOURCE:
+            if obs in MASK_SOURCES:
                 obdf, note = load_and_mask_observations(
-                    con, archive_root, obdf, query_stations, query_start, query_end, element, tolerance)
+                    con, archive_root, obdf, query_stations, query_start, query_end, element, tolerance, source=obs)
                 warnings.append(note)
 
     except Exception as e:

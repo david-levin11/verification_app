@@ -1,4 +1,4 @@
-from aprfc_mask import MASK_SOURCE, MASK_CAPTION, mask_control, mask_summary
+from aprfc_mask import MASK_SOURCES, mask_caption, mask_summary, mask_control
 from aprfc_observations import aprfc_match_caption, aprfc_qc_summary, observation_source_label
 from chart_downloads import figure_png, render_chart
 from station_map import comparison_station_map
@@ -238,8 +238,8 @@ else:
     st.caption(f'B offset {saved["offset"]:+g} h, reference tolerance ±{saved["ref_tolerance"]:g} h.')
 if get_pairing_method(element) == 'date':
     st.caption('Daily references match the window start date.')
-elif saved['obs'] == MASK_SOURCE:
-    st.caption(MASK_CAPTION)
+elif saved['obs'] in MASK_SOURCES:
+    st.caption(mask_caption(saved['obs']))
     st.caption(f'Observation tolerance {saved["obs_minutes"]} min.')
 elif saved['obs'] == 'aprfc':
     st.caption(aprfc_match_caption(saved['element']))

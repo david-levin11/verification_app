@@ -1,5 +1,5 @@
 """Preflight date coverage from Parquet footers; never load full archives on startup."""
-from aprfc_mask import MASK_LABEL, MASK_SOURCE
+from aprfc_mask import MASK_LABEL, MASK_SOURCE, STATION_MASK_LABEL, STATION_MASK_SOURCE, MASK_SOURCES
 from aprfc_observations import aprfc_schema_issue
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -25,10 +25,14 @@ class Coverage:
     unknown: bool = False
     first_init: object = None
     last_init: object = None
+    # Station membership requires some QC coverage anywhere in the requested
+    # period, not necessarily on the same dates as the OBS or forecast rows.
+    qc_spans: list | None = None
 
     @property
     def label(self):
-        return (MASK_LABEL if self.model==MASK_SOURCE else 'Observations' if self.model=='obs' else model_label(self.model))+' '+get_element_config(self.element)['label']
+        labels = {MASK_SOURCE: MASK_LABEL, STATION_MASK_SOURCE: STATION_MASK_LABEL, 'obs': 'Observations'}
+        return labels.get(self.model, model_label(self.model))+' '+get_element_config(self.element)['label']
 
 
 def naive(value):
@@ -119,9 +123,8 @@ def _single_product_coverage(root, model, element, refs_root=None):
 
 
 def coverage(root, model, element, refs_root=None):
-    if model == MASK_SOURCE:
-        # Both source products must cover the requested dates. Footers
-        # establish potential overlap, not actual eligible station/windows.
+    if model in MASK_SOURCES:
+        # Footers establish potential coverage, not individual QC eligibility.
         regular = coverage(root, 'obs', element, refs_root)
         qc = coverage(root, 'aprfc', element, refs_root)
         result = Coverage(model, element)
@@ -130,15 +133,19 @@ def coverage(root, model, element, refs_root=None):
         # conservatively, then enforce actual time tolerance during loading.
         day = pd.Timedelta(days=1)
         possible_obs = [(a-day,b+day) for a,b in regular.spans]
-        result.spans = sorted(set((max(a,c),min(b,d)) for a,b in possible_obs for c,d in qc.spans
-                                  if max(a,c)<=min(b,d)))
+        if model == STATION_MASK_SOURCE:
+            result.spans = possible_obs if qc.spans else []
+            result.qc_spans = qc.spans
+        else:
+            result.spans = sorted(set((max(a,c),min(b,d)) for a,b in possible_obs for c,d in qc.spans
+                                      if max(a,c)<=min(b,d)))
         result.issues = ([f'OBS: {issue}' for issue in regular.issues]
                          + [f'APRFC: {issue}' for issue in qc.issues])
         if not regular.spans:
             result.issues.append('No usable regular OBS archive dates.')
         if not qc.spans:
             result.issues.append('No usable APRFC QC archive dates.')
-        if regular.spans and qc.spans and not result.spans:
+        if model == MASK_SOURCE and regular.spans and qc.spans and not result.spans:
             result.issues.append('Regular OBS and APRFC QC archive dates do not overlap.')
         result.unknown = regular.unknown or qc.unknown
         return result
@@ -178,6 +185,13 @@ def latest_dates(sources):
     if not common:
         if not present:return fallback_dates()
         common=list(present[0].spans)
+    # Prefer default dates where the APRFC station filter can establish
+    # membership, but don't require that QC and OBS dates intersect to run.
+    for source in sources:
+        if source.qc_spans:
+            overlap=[(max(a,c),min(b,d)) for a,b in common for c,d in source.qc_spans if max(a,c)<=min(b,d)]
+            if overlap:
+                common=overlap
     end=max(b for a,b in common)
     month_start=end.replace(day=1)
     start=min(max(a,month_start) for a,b in common if b>=month_start)
@@ -241,6 +255,17 @@ def preflight(sources,start,end,container=None):
         if source.model == MASK_SOURCE:
             ui.caption('Masked OBS dates show potential overlap with APRFC archives, allowing for reporting times across UTC midnight. '
                        'Eligibility for each station and exact accumulation window is checked at load time.')
+        if source.model == STATION_MASK_SOURCE:
+            qc_spans = source.qc_spans or []
+            qc_overlap = any(low<=pd.Timestamp(end) and high>=pd.Timestamp(start) for low,high in qc_spans)
+            if not qc_overlap:
+                ui.warning('The APRFC station filter requires at least one potentially eligible QC window in the selected period. '
+                           + (f'APRFC archive dates: {min(a for a,b in qc_spans):%b %d, %Y}–{max(b for a,b in qc_spans):%b %d, %Y} UTC.'
+                              if qc_spans else 'No usable APRFC QC archive dates were found.'))
+                allowed=False
+            elif qc_spans:
+                ui.caption(f'APRFC archive dates: {min(a for a,b in qc_spans):%b %d, %Y}–{max(b for a,b in qc_spans):%b %d, %Y} UTC. '
+                           'Station eligibility is checked across the entire selected period at load time; OBS and QC need not overlap on individual dates.')
         if source.model == 'aprfc' and source.element == 'precip24hr':
             ui.caption('APRFC dates show potential coverage from native daily or six-hour archives; '
                        'four eligible consecutive component windows are checked at load time.')

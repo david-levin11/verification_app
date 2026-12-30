@@ -1,4 +1,4 @@
-from aprfc_mask import MASK_SOURCE, MASK_CAPTION, mask_control, mask_summary
+from aprfc_mask import MASK_SOURCES, mask_caption, mask_summary, mask_control, STATION_MASK_SOURCE
 from aprfc_observations import aprfc_match_caption, aprfc_qc_summary, observation_source_label
 from chart_downloads import figure_png, render_chart
 from data_downloads import DataDownloads
@@ -315,9 +315,10 @@ if comparing:
             file_name=f'storm_comparison_{saved["model"]}_{saved["model_b"]}_{saved["element"]}.csv',mime='text/csv')
 if daily:
     matching_label = 'matched by window start date'
-elif saved['obs'] == MASK_SOURCE:
-    matching_label = f'OBS tolerance ±{saved["minutes"]} min, APRFC QC coverage required'
-    st.caption(MASK_CAPTION)
+elif saved['obs'] in MASK_SOURCES:
+    matching_label = (f'OBS tolerance ±{saved["minutes"]} min, APRFC QC '
+                      + ('station filter' if saved['obs'] == STATION_MASK_SOURCE else 'window mask'))
+    st.caption(mask_caption(saved['obs']))
 elif saved['obs'] == 'aprfc':
     matching_label = f"matched to eligible APRFC QC gauges on exact {cfg['accum_hours']}-hour UTC windows"
 elif saved['obs'] == 'urma':

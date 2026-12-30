@@ -1,6 +1,6 @@
 """Rank available models for one field and forecast lead range."""
 
-from aprfc_mask import MASK_SOURCE, MASK_CAPTION, mask_control, mask_summary, MASK_COLUMNS
+from aprfc_mask import MASK_SOURCES, mask_caption, mask_columns, mask_summary, mask_control, STATION_MASK_SOURCE
 from aprfc_observations import APRFC_PROVENANCE_COLUMNS, aprfc_match_caption, aprfc_qc_summary, observation_source_label
 from pathlib import Path
 
@@ -138,8 +138,8 @@ if saved['obs'] == 'aprfc':
         for name, message in messages.items():
             if (qc_summary := aprfc_qc_summary(message)):
                 st.caption(f'{model_label(name)}: {qc_summary}')
-if saved['obs'] == MASK_SOURCE:
-    st.caption(MASK_CAPTION)
+if saved['obs'] in MASK_SOURCES:
+    st.caption(mask_caption(saved['obs']))
     for name, message in messages.items():
         if (summary := mask_summary(message)):
             st.caption(f'{model_label(name)}: {summary}')
@@ -152,9 +152,9 @@ if missing:
 if saved['element'] != element:
     st.info('Select the completed run’s element or build a new scorecard to apply an event threshold.')
     downloads.stop()
-if saved['obs'] == MASK_SOURCE:
+if saved['obs'] in MASK_SOURCES:
     columns = ['station_id','init_time','valid_time','forecast_hour','model_value','obs_value',
-               'obs_valid_time','obs_station_id','obs_window_start','obs_window_end',*MASK_COLUMNS]
+               'obs_valid_time','obs_station_id','obs_window_start','obs_window_end',*mask_columns(saved['obs'])]
     downloads.add(pd.concat([frame.loc[:, frame.columns.intersection(columns)].assign(model=name)
                              for name,frame in frames.items()], ignore_index=True),
                   name='APRFC-masked OBS available matched cases')
@@ -171,8 +171,9 @@ point, probability = build_scorecards(frames, element, threshold, operator, save
 low_high = 'All archived leads' if saved['lead_range'] is None else f'{saved["lead_range"][0]}–{saved["lead_range"][1]} h leads'
 subtitle = (f'{cfg["label"]}  ·  {saved["start"]:%Y-%m-%d} to {saved["end"]:%Y-%m-%d} UTC  ·  {low_high}\n'
             f'Event {operator} {threshold:g} {cfg["units"]}  ·  {sample_mode}')
-if saved['obs'] == MASK_SOURCE:
-    subtitle += '  ·  OBS with APRFC QC mask'
+if saved['obs'] in MASK_SOURCES:
+    subtitle += ('  ·  OBS with APRFC QC station filter' if saved['obs'] == STATION_MASK_SOURCE
+                 else '  ·  OBS with APRFC QC window mask')
 elif saved['obs'] == 'aprfc':
     subtitle += '  ·  APRFC QC gauges'
 if point.n.any():

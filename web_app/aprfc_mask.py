@@ -1,4 +1,4 @@
-"""Optional station-and-window eligibility mask for regular precipitation OBS."""
+"""Optional station/window or station-level eligibility masks for precipitation OBS."""
 import pandas as pd
 
 from aprfc_observations import (
@@ -9,7 +9,10 @@ from archive_files import resolve_archive_paths
 from station_crosswalk import station_ids_in, station_crosswalk, prefer_canonical_station
 
 MASK_SOURCE = "obs_aprfc_mask"
+STATION_MASK_SOURCE = "obs_aprfc_station_mask"
+MASK_SOURCES = {MASK_SOURCE, STATION_MASK_SOURCE}
 MASK_LABEL = "OBS with APRFC QC coverage"
+STATION_MASK_LABEL = "OBS with APRFC QC station filter"
 MASK_CAPTION = (
     "Use regular OBS precipitation amounts only where eligible APRFC QC data exist "
     "for the same station and nominal accumulation window. OBS reporting-time "
@@ -20,25 +23,50 @@ MASK_COLUMNS = [
     "aprfc_mask_window_start", "aprfc_mask_window_end", "aprfc_mask_precip_total",
     "aprfc_mask_method", "aprfc_mask_qc_reason", "aprfc_mask_component_count",
 ]
+STATION_MASK_CAPTION = (
+    "Use regular OBS precipitation amounts from stations with at least one eligible APRFC "
+    "QC window ending within the selected verification period. All regular OBS reports at "
+    "those stations can be paired using the normal observation tolerance, even if APRFC "
+    "coverage is missing or ineligible for a particular report. This is station selection, "
+    "not individual-report QC. For 24-hour precipitation, qualifying APRFC windows must "
+    "be eligible native daily totals or complete four-by-six-hour totals."
+)
+STATION_MASK_COLUMNS = [
+    "verification_source", "aprfc_station_filter_eligible", "aprfc_station_qc_window_count",
+    "aprfc_station_qc_first_end", "aprfc_station_qc_last_end",
+    "aprfc_station_filter_start", "aprfc_station_filter_end",
+]
+MASK_MODE_LABELS = {MASK_SOURCE: "Same station and accumulation window",
+                    STATION_MASK_SOURCE: "Stations with any eligible QC in period"}
+
+
+def mask_caption(source):
+    return STATION_MASK_CAPTION if source == STATION_MASK_SOURCE else MASK_CAPTION
+
+
+def mask_columns(source):
+    return STATION_MASK_COLUMNS if source == STATION_MASK_SOURCE else MASK_COLUMNS
 
 
 def mask_control(ui, source, element):
     """Keep OBS selected; use a distinct internal source for masked requests."""
     if source == "obs" and element in APRFC_ELEMENTS:
         if ui.checkbox("Require APRFC QC coverage", key="aprfc_mask",
-                       help="Retain OBS only for station/window pairs with eligible APRFC data."):
-            ui.caption(MASK_CAPTION)
-            return MASK_SOURCE
+                       help="Filter regular OBS using either exact APRFC windows or station eligibility over the selected period."):
+            mode = ui.selectbox("APRFC QC filter mode", list(MASK_MODE_LABELS),
+                                format_func=MASK_MODE_LABELS.__getitem__, key="aprfc_mask_mode")
+            ui.caption(mask_caption(mode))
+            return mode
     return source
 
 
 def observation_archive_source(source):
-    return "obs" if source == MASK_SOURCE else source
+    return "obs" if source in MASK_SOURCES else source
 
 
 def mask_summary(message):
     return next((line for line in (message or "").splitlines()
-                 if line.startswith("APRFC mask: ")), None)
+                 if line.startswith(("APRFC mask: ", "APRFC station filter: "))), None)
 
 
 def _timestamps(series):
@@ -126,7 +154,61 @@ def apply_aprfc_mask(observations, reference, element, tolerance):
     return result, _report_count_note(total, aligned, len(result))
 
 
-def load_and_mask_observations(connection, root, observations, stations, start, end, element, tolerance):
+def apply_aprfc_station_mask(observations, reference, element, start, end):
+    """Select stations by eligible QC endpoints in the requested UTC period.
+
+    Do not round, mask, or replace individual OBS reports. Counts represent
+    distinct eligible endpoints of the selected element at each physical station,
+    not the number of OBS reports matched to APRFC. Normal pairing still checks
+    OBS amounts, durations and timing.
+    """
+    if element not in APRFC_ELEMENTS:
+        raise ValueError("APRFC masking supports only precip6hr and precip24hr.")
+    start, end = (pd.to_datetime(value, utc=True).tz_convert(None) for value in (start, end))
+    if pd.isna(start) or pd.isna(end) or start > end:
+        raise ValueError("Invalid APRFC station filter period.")
+    frame = observations.copy()
+    total = len(frame)
+    if frame.empty:
+        return frame, _station_count_note(0, 0, 0, 0)
+    if not {"station_id", "stid"}.intersection(frame):
+        raise ValueError("APRFC station filtering requires OBS station IDs.")
+    ids = _station_ids(frame)
+    ref = pd.DataFrame()
+    if not reference.empty:
+        ref, _ = prepare_aprfc_observations(reference, element)
+        ref = ref.loc[ref.end_time.between(start, end)].copy()
+    # Group known aliases without combining components of different gauge IDs
+    # into a 24-hour total. Count each physical station/endpoint only once.
+    aliases = station_crosswalk(set(ids.dropna()) | station_ids_in(ref))
+    frame["_mask_station"] = ids.map(aliases).fillna(ids)
+    n_stations = frame.loc[ids.ne("").fillna(False), "_mask_station"].nunique()
+    if ref.empty:
+        return frame.iloc[:0].drop(columns="_mask_station"), _station_count_note(n_stations, 0, total, 0)
+    ref_ids = _station_ids(ref)
+    ref["_mask_station"] = ref_ids.map(aliases).fillna(ref_ids)
+    info = ref.groupby("_mask_station")["end_time"].agg(
+        aprfc_station_qc_window_count="nunique", aprfc_station_qc_first_end="min",
+        aprfc_station_qc_last_end="max").reset_index()
+    result = frame.merge(info, on="_mask_station", how="inner", validate="many_to_one")
+    retained_stations = result["_mask_station"].nunique()
+    result = result.drop(columns="_mask_station")
+    result["verification_source"] = "obs"
+    result["aprfc_station_filter_eligible"] = True
+    result["aprfc_station_filter_start"] = start
+    result["aprfc_station_filter_end"] = end
+    return result, _station_count_note(n_stations, retained_stations, total, len(result))
+
+
+def _station_count_note(stations, retained_stations, total, retained):
+    return (f"APRFC station filter: retained {retained_stations:,} of {stations:,} stations with loaded OBS "
+            f"and {retained:,} of {total:,} loaded OBS reports; excluded {total-retained:,} reports "
+            "from stations without an eligible APRFC window in the selected period. "
+            "Counts are before forecast pairing; retained reports are not individually APRFC-QC verified.")
+
+
+def load_and_mask_observations(connection, root, observations, stations, start, end, element, tolerance,
+                               source=MASK_SOURCE):
     """Load screened APRFC data in the *forecast* target range, never padded."""
     if element not in APRFC_ELEMENTS:
         raise ValueError("APRFC masking supports only precip6hr and precip24hr.")
@@ -153,7 +235,12 @@ def load_and_mask_observations(connection, root, observations, stations, start, 
                 notes.append(str(exc))
         else:
             reference = pd.DataFrame()
-    filtered, summary = apply_aprfc_mask(observations, reference, element, tolerance)
+    if source == STATION_MASK_SOURCE:
+        filtered, summary = apply_aprfc_station_mask(observations, reference, element, start, end)
+    elif source == MASK_SOURCE:
+        filtered, summary = apply_aprfc_mask(observations, reference, element, tolerance)
+    else:
+        raise ValueError("Unknown APRFC mask mode.")
     return filtered, "\n".join([summary, *notes])
 
 

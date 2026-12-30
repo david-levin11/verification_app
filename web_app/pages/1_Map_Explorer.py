@@ -1,4 +1,4 @@
-from aprfc_mask import MASK_CAPTION, MASK_COLUMNS, MASK_SOURCE, mask_summary
+from aprfc_mask import MASK_SOURCES, mask_caption, mask_columns, mask_summary
 from aprfc_observations import APRFC_PROVENANCE_COLUMNS, aprfc_match_caption, aprfc_qc_summary
 from data_downloads import DataDownloads
 downloads = DataDownloads('map')
@@ -231,7 +231,7 @@ if st.button("Build Station Metric Map", type="primary", disabled=not controls["
             )
 
             if message:
-                if obs == MASK_SOURCE and obdf.empty and (summary := mask_summary(message)):
+                if obs in MASK_SOURCES and obdf.empty and (summary := mask_summary(message)):
                     st.caption(summary)
                 if obs == "aprfc" and (qc_summary := aprfc_qc_summary(message)):
                     st.caption(qc_summary)
@@ -312,10 +312,10 @@ if st.button("Build Station Metric Map", type="primary", disabled=not controls["
             if obs == 'aprfc' and element == 'precip24hr':
                 chart_columns.extend(c for c in ['obs_window_start', 'obs_window_end', 'obs_station_id',
                                                  *APRFC_PROVENANCE_COLUMNS] if c in merged)
-            elif obs == MASK_SOURCE:
+            elif obs in MASK_SOURCES:
                 chart_columns.extend(c for c in ['obs_valid_time', 'obs_window_start', 'obs_window_end', 'obs_station_id',
-                                                 *MASK_COLUMNS] if c in merged)
-            st.session_state['map_aprfc_mask_summary'] = mask_summary(message) if obs == MASK_SOURCE else None
+                                                 *mask_columns(obs)] if c in merged)
+            st.session_state['map_aprfc_mask_summary'] = mask_summary(message) if obs in MASK_SOURCES else None
             st.session_state['map_chart_cases']=merged[chart_columns].copy()
             st.session_state["station_metrics"] = station_metrics
             st.session_state["station_metrics_context"] = {
@@ -374,8 +374,8 @@ if "station_metrics" in st.session_state:
 
     if result_context.get('obs') == 'aprfc':
         st.caption(aprfc_match_caption(result_context.get('element', element)))
-    elif result_context.get('obs') == MASK_SOURCE:
-        st.caption(MASK_CAPTION)
+    elif result_context.get('obs') in MASK_SOURCES:
+        st.caption(mask_caption(result_context.get('obs')))
         if st.session_state.get('map_aprfc_mask_summary'):
             st.caption(st.session_state['map_aprfc_mask_summary'])
     if result_context.get('element') == 'gust' and st.session_state.get('station_gust_coverage'):
@@ -427,7 +427,7 @@ if "station_metrics" in st.session_state:
                 downloads.add(chart_cases, name='REFS member paired cases')
             if result_context.get('obs') == 'aprfc' and display_element == 'precip24hr':
                 downloads.add(chart_cases, name='APRFC 24-hour paired cases')
-            elif result_context.get('obs') == MASK_SOURCE:
+            elif result_context.get('obs') in MASK_SOURCES:
                 downloads.add(chart_cases, name='APRFC-masked OBS paired cases')
             if is_probabilistic(display_model, display_element):
                 label += f" p{result_context['percentile']}"

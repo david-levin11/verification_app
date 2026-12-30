@@ -1,5 +1,5 @@
 """Read two forecast archives and one observation archive for comparison."""
-from aprfc_mask import MASK_SOURCE, load_and_mask_observations, observation_archive_source
+from aprfc_mask import MASK_SOURCES, load_and_mask_observations, observation_archive_source
 from aprfc_observations import APRFC_ELEMENTS
 from aprfc_observations import load_aprfc_24hr_observations, load_aprfc_observations
 from datetime import date, datetime
@@ -38,7 +38,7 @@ def load_comparison_data(root, model_a, model_b, obs, element, start, end,
     Load observations once. Older source months are necessary when a target in
     the first days of a month is forecast by a run from the previous month.
     """
-    if obs == MASK_SOURCE and element not in APRFC_ELEMENTS:
+    if obs in MASK_SOURCES and element not in APRFC_ELEMENTS:
         raise ValueError('APRFC masking supports only precip6hr and precip24hr.')
     if not stations:
         raise ValueError('Select at least one station')
@@ -97,16 +97,16 @@ def load_comparison_data(root, model_a, model_b, obs, element, start, end,
                          f'WHERE "{station_column}" IN (SELECT unnest(?)) '
                          f'AND ({time_expression}) BETWEEN ? AND ?')
             frame = connection.execute(statement, params+[stations, lo.to_pydatetime(), hi.to_pydatetime(warn=False)]).df()
-            if observation and model == MASK_SOURCE:
+            if observation and model in MASK_SOURCES:
                 frame, note = load_and_mask_observations(connection, root, frame, stations, start, end,
-                                                         element, tolerance)
+                                                         element, tolerance, source=model)
                 warnings.append(note)
         if element=='minrh':
             frame,notes=prepare_minrh(frame,None if observation else model)
             warnings.extend(notes)
         if not observation:warnings.extend(archive_diagnostics(frame,model))
         if observation:
-            if frame.empty and model == MASK_SOURCE:
+            if frame.empty and model in MASK_SOURCES:
                 return frame
             time_column = get_obs_time_column(element)
             if time_column not in frame:

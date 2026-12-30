@@ -1,6 +1,6 @@
 """Verification across forecasts issued for the same event at different leads."""
 
-from aprfc_mask import MASK_CAPTION, MASK_COLUMNS, MASK_SOURCE, mask_summary
+from aprfc_mask import MASK_SOURCES, mask_caption, mask_columns, mask_summary
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 import pandas as pd
@@ -107,8 +107,8 @@ def render_valid_time_storm(context, metadata, can_run, ui, downloads):
         st.info('These trends use the last completed request. Generate them again to apply your changes.')
     if message:
         downloads.add_json({'details': message}, name='Forecast lead archive diagnostics')
-    if saved['obs'] == MASK_SOURCE:
-        st.caption(MASK_CAPTION)
+    if saved['obs'] in MASK_SOURCES:
+        st.caption(mask_caption(saved['obs']))
         if (summary := mask_summary(message)):
             st.caption(summary)
     elif saved['obs'] == 'aprfc':
@@ -148,7 +148,7 @@ def render_valid_time_storm(context, metadata, can_run, ui, downloads):
     downloads.add(pairs.filter(items=['station_id', 'source_station_id', 'target_time', 'valid_time',
                   'init_time', 'forecast_hour', 'model_value', 'obs_value', 'obs_valid_time',
                   'obs_time_offset_minutes', 'obs_station_id', 'obs_window_start', 'obs_window_end',
-                  *APRFC_PROVENANCE_COLUMNS, *MASK_COLUMNS, *REFS_MEMBER_COLUMNS]), name='Forecast lead matched cases')
+                  *APRFC_PROVENANCE_COLUMNS, *mask_columns(saved['obs']), *REFS_MEMBER_COLUMNS]), name='Forecast lead matched cases')
 
     st.subheader('Station forecast trend')
     left, right = ui.columns(2)

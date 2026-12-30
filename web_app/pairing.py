@@ -17,7 +17,8 @@ rather than element-specific names like wind_speed_kt, precip_accum_6hr, etc.
 
 from __future__ import annotations
 
-from aprfc_mask import MASK_COLUMNS, MASK_SOURCE, match_masked_observations
+from aprfc_mask import (MASK_SOURCES, MASK_SOURCE, STATION_MASK_SOURCE, mask_columns,
+                        match_masked_observations)
 from aprfc_observations import APRFC_ELEMENTS
 from aprfc_observations import APRFC_PROVENANCE_COLUMNS, prepare_aprfc_observations, prefer_native_aprfc_daily
 import pandas as pd
@@ -265,6 +266,16 @@ def build_verification_pairs(
         if obdf.empty:
             return pd.DataFrame()
 
+    if obs == STATION_MASK_SOURCE:
+        if element not in APRFC_ELEMENTS:
+            raise ValueError("APRFC masking supports only precip6hr and precip24hr.")
+        if not set(mask_columns(obs)).issubset(obdf.columns):
+            raise ValueError("Station-filtered OBS pairing requires APRFC station eligibility metadata.")
+        obdf = obdf.loc[obdf["aprfc_station_filter_eligible"].eq(True).fillna(False)
+                        & obdf["aprfc_station_qc_window_count"].gt(0)].copy()
+        if obdf.empty:
+            return pd.DataFrame()
+
     if element=='minrh':
         modeldf=prepare_minrh(modeldf,model)[0]
         obdf=prepare_minrh(obdf)[0]
@@ -336,8 +347,8 @@ def build_verification_pairs(
     optional_obs_cols = [obs_col, "obs_valid_time", "obs_station_id"]
     if obs == "aprfc":
         optional_obs_cols.extend(APRFC_PROVENANCE_COLUMNS)
-    elif obs == MASK_SOURCE:
-        optional_obs_cols.extend(MASK_COLUMNS)
+    elif obs in MASK_SOURCES:
+        optional_obs_cols.extend(mask_columns(obs))
     if element=='minrh':
         optional_obs_cols.extend(c for c in ['coverage_ok','n_obs','max_gap_minutes','first_report','last_report','rh_sensor'] if c in obdf)
     accum_hours = get_element_config(element).get("accum_hours")
@@ -492,7 +503,7 @@ def build_verification_pairs(
         if accum_hours not in {6, 24} or element not in APRFC_ELEMENTS:
             raise ValueError("APRFC masking supports only precip6hr and precip24hr.")
         merged = match_masked_observations(modeldf, obdf, tolerance, accum_hours)
-    elif obs == "obs":
+    elif obs in {"obs", STATION_MASK_SOURCE}:
          # Nearest-time point observation matching.
         
         # Force merge key dtypes to match exactly before merge_asof.

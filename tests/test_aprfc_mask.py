@@ -11,9 +11,10 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).parents[1] / 'web_app'
 sys.path.insert(0, str(ROOT))
 
-from aprfc_mask import MASK_SOURCE, apply_aprfc_mask, mask_summary
+from aprfc_mask import (MASK_SOURCE, STATION_MASK_SOURCE, apply_aprfc_mask,
+                        apply_aprfc_station_mask, mask_summary)
 from aprfc_observations import build_aprfc_24hr_observations
-from archive_availability import coverage
+from archive_availability import coverage, preflight
 from comparison import comparison_cases
 from comparison_loader import load_comparison_data
 from data_loader import fetch_data
@@ -203,19 +204,28 @@ def test_missing_and_legacy_aprfc_no_unfiltered_fallback(archive):
     assert not coverage(root,MASK_SOURCE,'precip6hr').spans
 
 
-@pytest.mark.parametrize('element,expected',[('precip6hr',[0.,.4,.7,.8]),('precip24hr',[0.,.4,.7])])
-def test_mask_controls_and_results_on_all_pages(archive,element,expected):
+@pytest.mark.parametrize('source,element,expected',[
+    (MASK_SOURCE,'precip6hr',[0.,.4,.7,.8]),(MASK_SOURCE,'precip24hr',[0.,.4,.7]),
+    (STATION_MASK_SOURCE,'precip6hr',[0.,0.,0.,0.,.4,.5,.7,.8]),
+    (STATION_MASK_SOURCE,'precip24hr',[0.,0.,0.,0.,.4,.5,.7,.8]),
+])
+def test_mask_controls_and_results_on_all_pages(archive,source,element,expected):
     root,meta=archive
     app=AppTest.from_file(str(ROOT/'app.py'),default_timeout=40)
     app.secrets['local']={'archive_root':str(root),'metadata_path':str(meta)}
     app.run()
+    def enable_mask(prefix):
+        app.checkbox(key=f'{prefix}_aprfc_mask').set_value(True).run()
+        assert app.selectbox(key=f'{prefix}_aprfc_mask_mode').value==MASK_SOURCE
+        if source==STATION_MASK_SOURCE:
+            app.selectbox(key=f'{prefix}_aprfc_mask_mode').set_value(source).run()
     for page,prefix in [('1_Map_Explorer','map'),('2_Aggregate_Verification','aggregate')]:
         app.switch_page(f'pages/{page}.py').run()
         app.selectbox(key=f'{prefix}_ui_model').set_value('nbm').run()
         app.selectbox(key=f'{prefix}_ui_element').set_value(element).run()
         assert app.selectbox(key=f'{prefix}_ui_obs').value=='obs'
         assert not app.checkbox(key=f'{prefix}_aprfc_mask').value
-        app.checkbox(key=f'{prefix}_aprfc_mask').set_value(True).run()
+        enable_mask(prefix)
         assert any('Observation time tolerance' in w.label for w in app.number_input)
         app.checkbox(key=f'{prefix}_ui_use_all_forecast_hours').set_value(True).run()
         if prefix=='aggregate':
@@ -225,7 +235,12 @@ def test_mask_controls_and_results_on_all_pages(archive,element,expected):
         assert not app.exception and not app.error, [e.value for e in app.error]
         cases=app.session_state.map_chart_cases if prefix=='map' else app.session_state.aggregate_merged
         assert sorted(cases.obs_value)==expected
-        assert cases.aprfc_mask_eligible.all()
+        if source==MASK_SOURCE:
+            assert cases.aprfc_mask_eligible.all()
+        else:
+            assert cases.aprfc_station_filter_eligible.all()
+            assert 'aprfc_mask_eligible' not in cases
+            assert cases.loc[cases.station_id.eq('PAGS'),'aprfc_station_qc_window_count'].eq(1).all()
         if prefix=='map':
             assert any('APRFC-masked OBS paired cases' in b.label for b in app.get('download_button'))
     # Turn the mask off and compare the actual unfiltered sample.
@@ -233,11 +248,12 @@ def test_mask_controls_and_results_on_all_pages(archive,element,expected):
     next(b for b in app.button if b.label=='Run Selected-Site Verification').click().run()
     assert len(app.session_state.aggregate_merged)==12
     assert 'aprfc_mask_eligible' not in app.session_state.aggregate_merged
+    assert 'aprfc_station_filter_eligible' not in app.session_state.aggregate_merged
 
     app.switch_page('pages/3_Storm_Zoom.py').run()
     app.selectbox(key='storm_Model').set_value('nbm').run()
     app.selectbox(key='storm_Element').set_value(element).run()
-    app.checkbox(key='storm_aprfc_mask').set_value(True).run()
+    enable_mask('storm')
     next(b for b in app.button if b.label=='Generate Storm Timeseries').click().run()
     assert not app.exception and not app.error
     assert sorted(app.session_state.storm_result['cases'].obs_value.dropna())==expected
@@ -253,7 +269,7 @@ def test_mask_controls_and_results_on_all_pages(archive,element,expected):
     app.selectbox(key='compare_model_a').set_value('nbm').run()
     app.selectbox(key='compare_model_b').set_value('nbmqmd').run()
     app.selectbox(key='compare_element').set_value(element).run()
-    app.checkbox(key='compare_aprfc_mask').set_value(True).run()
+    enable_mask('compare')
     app.checkbox(key='compare_filtered_stations').set_value(True).run()
     app.button(key='compare_run').click().run()
     assert not app.exception and not app.error
@@ -261,7 +277,7 @@ def test_mask_controls_and_results_on_all_pages(archive,element,expected):
 
     app.switch_page('pages/5_Verification_Scorecard.py').run()
     app.selectbox(key='scorecard_Element').set_value(element).run()
-    app.checkbox(key='scorecard_aprfc_mask').set_value(True).run()
+    enable_mask('scorecard')
     next(b for b in app.button if b.label=='Build scorecard').click().run()
     assert not app.exception and not app.error
     assert sorted(app.session_state.scorecard_run[1]['nbm'].obs_value)==expected
@@ -269,8 +285,10 @@ def test_mask_controls_and_results_on_all_pages(archive,element,expected):
     # The control is hidden for direct APRFC; it must not restrict that source.
     app.selectbox(key='scorecard_Verification source').set_value('aprfc').run()
     assert not any(w.key=='scorecard_aprfc_mask' for w in app.checkbox)
+    assert not any(w.key=='scorecard_aprfc_mask_mode' for w in app.selectbox)
     app.selectbox(key='scorecard_Element').set_value('wind').run()
     assert not any(w.key=='scorecard_aprfc_mask' for w in app.checkbox)
+    assert not any(w.key=='scorecard_aprfc_mask_mode' for w in app.selectbox)
 
 
 def test_midnight_only_mask_coverage_in_previous_obs_month(tmp_path):
@@ -286,3 +304,135 @@ def test_midnight_only_mask_coverage_in_previous_obs_month(tmp_path):
     paired=build_verification_pairs(m,obs,'nbm',MASK_SOURCE,element)
     assert paired.obs_value.tolist()==[.7]
     assert paired.obs_time_offset_minutes.tolist()==[-5.]
+
+
+@pytest.mark.parametrize('hours',[6,24])
+def test_station_filter_retains_reports_without_exact_qc_window(hours):
+    element=f'precip{hours}hr'
+    # Nonstandard OBS times and invalid duration are not checked by the
+    # station filter itself: ordinary pairing still governs their use.
+    shifted=END+pd.Timedelta(hours=1)
+    regular=pd.DataFrame([obs_row('PAJN',shifted,hours,.7,offset=5),
+                          obs_row('PAJN',DAY,hours,0.),
+                          obs_row('PAJN',shifted,hours-1,8.),
+                          obs_row('PAGS',END,hours,.1),
+                          obs_row('PAFA',END,hours,.2),
+                          obs_row('PANC',END,hours,.4)])
+    reference=pd.DataFrame([qc_row('PAJN',END,hours,0.),
+                            qc_row('PAGS',END,hours,.1,False),
+                            qc_row('PAFA',END-pd.Timedelta(days=1),hours,.3),
+                            qc_row('PANC',END,hours,-1.)])
+    regular['valid_time']=regular.end_time
+    filtered,note=apply_aprfc_station_mask(regular,reference,element,DAY,shifted)
+    assert sorted(filtered.precip_total)==[0.,.7,8.]
+    assert 'retained 1 of 4 stations' in note and '3 of 6 loaded OBS reports' in note
+    assert filtered.aprfc_station_qc_window_count.eq(1).all()
+    assert filtered.aprfc_station_qc_first_end.eq(END).all()
+    assert filtered.aprfc_station_qc_last_end.eq(END).all()
+    assert filtered.aprfc_station_filter_start.eq(DAY).all()
+    assert filtered.aprfc_station_filter_end.eq(shifted).all()
+    assert 'aprfc_mask_eligible' not in filtered
+    forecasts=pd.concat([model_rows(hours,shifted),model_rows(hours,DAY)])
+    pairs=build_verification_pairs(forecasts,filtered,'nbm',STATION_MASK_SOURCE,element)
+    assert sorted(pairs.obs_value)==[0.,.7]
+    assert pairs.loc[pairs.valid_time.eq(shifted),'obs_time_offset_minutes'].tolist()==[5.]
+    assert pairs.verification_source.eq('obs').all()
+    with pytest.raises(ValueError,match='station eligibility metadata'):
+        build_verification_pairs(forecasts,regular,'nbm',STATION_MASK_SOURCE,element)
+
+
+def test_station_filter_alias_distinct_eligible_endpoints():
+    obs=pd.DataFrame([obs_row('RIXA2',END,6,.7),obs_row('NDBCRIXA2',END,6,.8),
+                      obs_row('PAJN',END,6,.2)])
+    qc=pd.DataFrame([qc_row('RIXA2',DAY,6,.25),qc_row('NDBCRIXA2',DAY,6,.25),
+                     qc_row('NDBCRIXA2',END,6,0.),qc_row('NDBCRIXA2',END,6,0.),
+                     qc_row('NDBCRIXA2',END+pd.Timedelta(hours=6),6,.1)])
+    filtered,note=apply_aprfc_station_mask(obs,qc,'precip6hr',DAY,END)
+    assert len(filtered)==2 and 'retained 1 of 2 stations' in note
+    assert filtered.aprfc_station_qc_window_count.eq(2).all()
+    assert filtered.aprfc_station_qc_first_end.eq(DAY).all()
+    assert filtered.aprfc_station_qc_last_end.eq(END).all()
+    assert apply_aprfc_station_mask(obs,pd.DataFrame(),'precip6hr',DAY,END)[0].empty
+
+
+@pytest.mark.parametrize('element,counts',[('precip6hr',{'PAJN':3,'PAGS':1}),
+                                         ('precip24hr',{'PAJN':2,'PAGS':1})])
+def test_station_filter_loaders_and_matching(archive,element,counts):
+    root,_=archive
+    expected=[0.,0.,0.,0.,.4,.5,.7,.8]
+    assert coverage(root,STATION_MASK_SOURCE,element).spans
+    m,ref,note=load(root,element,STATION_MASK_SOURCE)
+    assert sorted(ref.precip_total)==expected
+    assert 'retained 2 of 3 stations' in note and '8 of 12 loaded OBS reports' in note
+    assert mask_summary(note)
+    assert ref.groupby('stid').aprfc_station_qc_window_count.first().to_dict()==counts
+    direct=build_verification_pairs(m,ref,'nbm',STATION_MASK_SOURCE,element)
+    assert sorted(direct.obs_value)==expected
+    a,b,obs,_=load_comparison_data(root,'nbm','nbmqmd',STATION_MASK_SOURCE,element,
+                                 DAY.date(),DAY.date(),SITES)
+    shared,_=comparison_cases(a,b,obs,'nbm','nbmqmd',element,None,'50',obs_source=STATION_MASK_SOURCE)
+    assert sorted(shared.obs_value)==expected
+    assert shared.aprfc_station_filter_eligible.all()
+    storm=build_storm_cases(a,obs,'nbm',STATION_MASK_SOURCE,element,INIT)
+    assert sorted(storm.obs_value.dropna())==expected
+    assert storm.loc[storm.obs_value.notna(),'aprfc_station_filter_eligible'].all()
+    probability=valid_time_pairs(b,obs,'nbmqmd',STATION_MASK_SOURCE,element,'50','1h')
+    assert sorted(probability.obs_value)==expected
+    assert probability.aprfc_station_filter_eligible.all()
+
+
+def test_station_filter_24hr_needs_complete_qc_window(archive):
+    root,_=archive
+    # Remove daily archive: PAGS has one eligible 6-hour report but cannot
+    # qualify for a 24-hour station filter. PAJN can form a complete total.
+    for path in (root/'aprfc'/'precip24hr').glob('*.parquet'):
+        path.unlink()
+    _,obs,_=load(root,'precip24hr',STATION_MASK_SOURCE)
+    assert obs.stid.unique().tolist()==['PAJN']
+    assert len(obs)==4 and obs.aprfc_station_qc_window_count.eq(1).all()
+
+
+@pytest.mark.parametrize('legacy',[False,True])
+def test_station_filter_missing_or_unscreened_fail_closed(archive,legacy):
+    root,_=archive
+    for path in (root/'aprfc'/'precip6hr').glob('*.parquet'):
+        path.unlink()
+    if legacy:
+        old=pd.DataFrame([qc_row('PAJN',END,6,.1)]).drop(columns=['verification_eligible','verification_precip_total'])
+        write(root,'aprfc','precip6hr',old,'end_time')
+    assert not coverage(root,STATION_MASK_SOURCE,'precip6hr').spans
+    _,obs,note=load(root,'precip6hr',STATION_MASK_SOURCE)
+    assert obs.empty and 'retained 0 of 3 stations' in note
+    assert len(load(root,'precip6hr','obs')[1])==12
+    if legacy:
+        assert 'Rearchive' in note
+
+
+def test_station_filter_period_not_same_day_and_utc_bounds(tmp_path):
+    element='precip6hr'
+    target=DAY+pd.Timedelta(days=3)
+    regular=pd.DataFrame([obs_row('PAJN',target,6,.7,offset=-5)])
+    reference=pd.DataFrame([qc_row('PAJN',DAY,6,.1)])
+    write(tmp_path,'obs',element,regular,'end_time')
+    write(tmp_path,'aprfc',element,reference,'end_time')
+    write(tmp_path,'nbm',element,model_rows(6,target),'init_time')
+    model=coverage(tmp_path,'nbm',element)
+    qc=coverage(tmp_path,STATION_MASK_SOURCE,element)
+    assert not coverage(tmp_path,MASK_SOURCE,element).spans
+    assert qc.qc_spans==[(DAY,DAY)]
+    class Messages:
+        def warning(self,text): pass
+        def caption(self,text): pass
+        def error(self,text): pass
+    assert preflight([model,qc],DAY.date(),target.date(),Messages())
+    assert not preflight([model,qc],target.date(),target.date(),Messages())
+    def read(start):
+        return fetch_data('Aggregate Verification','nbm',STATION_MASK_SOURCE,start,target,
+                          ['PAJN'],[],None,{},None,element=element,archive_root=tmp_path)
+    m,obs,note=read(DAY)
+    assert len(obs)==1 and obs.precip_total.tolist()==[.7]
+    assert len(build_verification_pairs(m,obs,'nbm',STATION_MASK_SOURCE,element))==1
+    # A QC window only five minutes outside the forecast bounds cannot qualify
+    # a station, even though the OBS loader uses a padded time range.
+    _,obs,note=read(DAY+pd.Timedelta(minutes=5))
+    assert obs.empty and 'retained 0 of 1 stations' in note

@@ -1,4 +1,4 @@
-from aprfc_observations import load_aprfc_observations
+from aprfc_observations import load_aprfc_24hr_observations, load_aprfc_observations
 import duckdb
 import pandas as pd
 from minrh import prepare_minrh
@@ -123,25 +123,28 @@ def fetch_data(
             f"Missing: {missing_modelfiles[:5]}"
         )
 
-    obfiles, missing_obfiles, source_warnings = resolve_archive_paths(
-        archive_root, obs, element, obs_query_start, reference_archive_end(obs, element, obs_query_end), observation=True)
-    warnings.extend(source_warnings)
+    aprfc_daily = obs == "aprfc" and element == "precip24hr"
+    obfiles = []
+    if not aprfc_daily:
+        obfiles, missing_obfiles, source_warnings = resolve_archive_paths(
+            archive_root, obs, element, obs_query_start, reference_archive_end(obs, element, obs_query_end), observation=True)
+        warnings.extend(source_warnings)
 
-    if not obfiles:
-        return (
-            pd.DataFrame(),
-            pd.DataFrame(),
-            f"Data Missing: Could not find any local {obs.upper()} {element} observation data "
-            f"for the selected dates. Missing files included: {missing_obfiles[:5]} "
-            + " ".join(source_warnings),
-        )
+        if not obfiles:
+            return (
+                pd.DataFrame(),
+                pd.DataFrame(),
+                f"Data Missing: Could not find any local {obs.upper()} {element} observation data "
+                f"for the selected dates. Missing files included: {missing_obfiles[:5]} "
+                + " ".join(source_warnings),
+            )
 
-    if missing_obfiles:
-        warnings.append(
-            f"Some {obs.upper()} {element} observation monthly archive files were missing. "
-            f"Proceeding with {len(obfiles)} available file(s). "
-            f"Missing: {missing_obfiles[:5]}"
-        )
+        if missing_obfiles:
+            warnings.append(
+                f"Some {obs.upper()} {element} observation monthly archive files were missing. "
+                f"Proceeding with {len(obfiles)} available file(s). "
+                f"Missing: {missing_obfiles[:5]}"
+            )
 
     station_placeholders = ", ".join(["?"] * len(query_stations))
 
@@ -276,7 +279,11 @@ def fetch_data(
     ob_params = [obfiles] + query_stations + [obs_query_start, obs_query_end]
 
     try:
-        if obs == "aprfc":
+        if aprfc_daily:
+            obdf, note = load_aprfc_24hr_observations(con, archive_root, query_stations,
+                                                     obs_query_start, obs_query_end)
+            warnings.append(note)
+        elif obs == "aprfc":
             obdf, note = load_aprfc_observations(con, obfiles, query_stations, obs_query_start, obs_query_end, element)
             if note:
                 warnings.append(note)
@@ -298,7 +305,7 @@ def fetch_data(
         return modeldf, pd.DataFrame(), f"Observation Database error: {e}"
 
     if obdf.empty:
-        return modeldf, pd.DataFrame(), "No observation data found for these parameters. " + " ".join(warnings)
+        return modeldf, pd.DataFrame(), "No observation data found for these parameters.\n" + "\n".join(warnings)
 
     # ------------------------------------------------------------------
     # 4. Standardize obs schema for pairing.py

@@ -1,5 +1,5 @@
 """Consistent controls, with independent durable settings on each page."""
-from aprfc_observations import APRFC_MATCH_CAPTION, observation_source_label
+from aprfc_observations import aprfc_match_caption, observation_source_label
 import pandas as pd
 import streamlit as st
 from page_controls import PageControls, set_page_value
@@ -94,7 +94,7 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
         help='Nearest report to the forecast valid time or accumulation endpoint; 0 requires exact matching.')
     obs_time_tolerance = f'{tolerance}min'
     if obs == 'aprfc':
-        st.sidebar.caption(APRFC_MATCH_CAPTION)
+        st.sidebar.caption(aprfc_match_caption(element))
     elif obs == 'urma':
         st.sidebar.caption('Hourly URMA references match exact valid times.')
     st.sidebar.caption('Daily temperatures use their configured date; accumulation durations must agree.')

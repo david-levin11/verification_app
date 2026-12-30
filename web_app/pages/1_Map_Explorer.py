@@ -1,4 +1,4 @@
-from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary
+from aprfc_observations import APRFC_PROVENANCE_COLUMNS, aprfc_match_caption, aprfc_qc_summary
 from data_downloads import DataDownloads
 downloads = DataDownloads('map')
 from archive_paths import configured_paths
@@ -306,6 +306,9 @@ if st.button("Build Station Metric Map", type="primary", disabled=not controls["
             # Only retain chart inputs, not another copy of the full forecast archive.
             chart_columns=[c for c in ['station_id','model_value','obs_value','init_time','valid_time','forecast_hour',
                                         *REFS_MEMBER_COLUMNS] if c in merged]
+            if obs == 'aprfc' and element == 'precip24hr':
+                chart_columns.extend(c for c in ['obs_window_start', 'obs_window_end', 'obs_station_id',
+                                                 *APRFC_PROVENANCE_COLUMNS] if c in merged)
             st.session_state['map_chart_cases']=merged[chart_columns].copy()
             st.session_state["station_metrics"] = station_metrics
             st.session_state["station_metrics_context"] = {
@@ -363,7 +366,7 @@ if "station_metrics" in st.session_state:
         }
 
     if result_context.get('obs') == 'aprfc':
-        st.caption(APRFC_MATCH_CAPTION)
+        st.caption(aprfc_match_caption(result_context.get('element', element)))
     if result_context.get('element') == 'gust' and st.session_state.get('station_gust_coverage'):
         st.caption(st.session_state['station_gust_coverage'])
     show_wind_subset(result_context, st.session_state.get('station_wind_counts'))
@@ -411,6 +414,8 @@ if "station_metrics" in st.session_state:
             label = model_label(display_model)
             if display_model in REFS_MEMBERS:
                 downloads.add(chart_cases, name='REFS member paired cases')
+            if result_context.get('obs') == 'aprfc' and display_element == 'precip24hr':
+                downloads.add(chart_cases, name='APRFC 24-hour paired cases')
             if is_probabilistic(display_model, display_element):
                 label += f" p{result_context['percentile']}"
             labels = {'model_value': label}

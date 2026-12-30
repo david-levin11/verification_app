@@ -27,6 +27,7 @@ MODELS = [
 OBS_SOURCES = [
     "obs",
     "urma",
+    "aprfc",
 ]
 
 ELEMENTS = [
@@ -283,7 +284,7 @@ ELEMENT_CONFIG = {
         "accum_hours": 24,
         "label": "24-hour Precipitation",
         "units": "in",
-        "available_obs_sources": ["obs"],
+        "available_obs_sources": ["obs", "aprfc"],
         "obs_time_column": "end_time",
         "model_value_candidates": ["precip_accum_24hr", "precip24hr"],
         "obs_value_candidates": [

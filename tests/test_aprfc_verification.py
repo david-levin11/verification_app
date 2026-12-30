@@ -50,10 +50,11 @@ def write(root, model, frame, month='2026_12'):
     frame.to_parquet(folder / f'{month}_archive.parquet', index=False)
 
 
-def test_aprfc_source_only_for_six_hour_precip():
+def test_aprfc_source_only_for_six_and_24_hour_precip():
     assert get_available_obs_sources(ELEMENT) == ['obs', 'aprfc']
+    assert get_available_obs_sources('precip24hr') == ['obs', 'aprfc']
     for element in ELEMENT_CONFIG:
-        if element != ELEMENT:
+        if element not in {ELEMENT, 'precip24hr'}:
             assert 'aprfc' not in get_available_obs_sources(element)
 
 

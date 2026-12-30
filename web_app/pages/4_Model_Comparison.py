@@ -1,4 +1,4 @@
-from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary, observation_source_label
+from aprfc_observations import aprfc_match_caption, aprfc_qc_summary, observation_source_label
 from chart_downloads import figure_png, render_chart
 from station_map import comparison_station_map
 from data_downloads import DataDownloads
@@ -82,7 +82,7 @@ operator=ui.sidebar.selectbox('Event definition',operators,
     index=operators.index(cfg.get('threshold_operator','>=')),key=f'compare_operator_{element}')
 obs_minutes=0 if obs in {'urma','aprfc'} else ui.sidebar.number_input('Observation time tolerance (minutes)',0,180,60,step=5,key='compare_obs_tolerance')
 if obs == 'aprfc':
-    ui.sidebar.caption(APRFC_MATCH_CAPTION)
+    ui.sidebar.caption(aprfc_match_caption(element))
 else:
     ui.sidebar.caption('Accumulation durations must agree; the tolerance applies to window endpoints. Daily temperatures use their configured anchor date.')
 
@@ -235,7 +235,7 @@ else:
 if get_pairing_method(element) == 'date':
     st.caption('Daily references match the window start date.')
 elif saved['obs'] == 'aprfc':
-    st.caption(APRFC_MATCH_CAPTION)
+    st.caption(aprfc_match_caption(saved['element']))
 elif saved['obs'] == 'urma':
     st.caption('URMA references match exact valid times.')
 else:

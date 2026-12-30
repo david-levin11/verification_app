@@ -1,6 +1,7 @@
 """Resolve Synoptic NDBC-prefixed IDs used for the same physical station."""
 
 import pandas as pd
+from aprfc_observations import prefer_native_aprfc_daily
 
 PREFIX = 'NDBC'
 
@@ -40,6 +41,12 @@ def apply_station_crosswalk(frame, crosswalk, source_column):
     frame = frame.rename(columns={'stid': 'station_id'}) if 'station_id' not in frame else frame.copy()
     frame[source_column] = frame['station_id'].astype('string').str.strip()
     frame['station_id'] = frame[source_column].map(crosswalk).fillna(frame[source_column])
+    if source_column == 'obs_station_id' and 'aprfc_24hr_method' in frame and 'end_time' in frame:
+        # Both original reports remain independent during rolling construction.
+        # Once known aliases map to the same site, native daily observations
+        # outrank derived daily totals; canonical IDs break same-method ties.
+        frame = prefer_native_aprfc_daily(prefer_canonical_station(frame, source_column))
+        frame = frame.drop_duplicates(['station_id', 'end_time'], keep='last')
     return frame
 
 

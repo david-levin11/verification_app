@@ -1,4 +1,4 @@
-from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary
+from aprfc_observations import aprfc_match_caption, aprfc_qc_summary
 from chart_downloads import render_chart
 from data_downloads import DataDownloads
 downloads = DataDownloads('aggregate')
@@ -257,7 +257,7 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
     }
 
     if result_context.get('obs') == 'aprfc':
-        st.caption(APRFC_MATCH_CAPTION)
+        st.caption(aprfc_match_caption(result_context.get('element', element)))
     if result_context.get('element') == 'gust' and st.session_state.get('aggregate_gust_coverage'):
         st.caption(st.session_state['aggregate_gust_coverage'])
     show_wind_subset(result_context, st.session_state.get('aggregate_wind_counts'))

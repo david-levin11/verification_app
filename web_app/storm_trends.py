@@ -14,7 +14,7 @@ from data_loader import fetch_data
 from forecast_archive import probability_description
 from metrics import compute_summary_metrics
 from probability import probability_scores, probability_cases
-from aprfc_observations import APRFC_MATCH_CAPTION, APRFC_PROVENANCE_COLUMNS, aprfc_qc_summary
+from aprfc_observations import aprfc_match_caption, APRFC_PROVENANCE_COLUMNS, aprfc_qc_summary
 from refs_members import REFS_MEMBER_COLUMNS
 from scorecard import valid_time_pairs
 from station_crosswalk import apply_station_crosswalk, resolve_station_crosswalk
@@ -107,7 +107,7 @@ def render_valid_time_storm(context, metadata, can_run, ui, downloads):
     if message:
         downloads.add_json({'details': message}, name='Forecast lead archive diagnostics')
     if saved['obs'] == 'aprfc':
-        st.caption(APRFC_MATCH_CAPTION)
+        st.caption(aprfc_match_caption(saved['element']))
         if (qc_summary := aprfc_qc_summary(message)):
             st.caption(qc_summary)
     if pairs.empty:

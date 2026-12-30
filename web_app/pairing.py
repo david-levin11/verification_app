@@ -17,7 +17,7 @@ rather than element-specific names like wind_speed_kt, precip_accum_6hr, etc.
 
 from __future__ import annotations
 
-from aprfc_observations import APRFC_PROVENANCE_COLUMNS, prepare_aprfc_observations
+from aprfc_observations import APRFC_PROVENANCE_COLUMNS, prepare_aprfc_observations, prefer_native_aprfc_daily
 import pandas as pd
 from minrh import prepare_minrh
 from forecast_archive import ENSEMBLE_COLUMNS
@@ -524,6 +524,8 @@ def build_verification_pairs(
         if obs in {"urma", "aprfc"}:
             if "station_id" not in obdf:
                 raise ValueError("Exact reference records require station IDs")
+            if obs == "aprfc" and element == "precip24hr":
+                obdf = prefer_native_aprfc_daily(obdf)
             obdf = obdf.drop_duplicates(["station_id", "valid_time"], keep="last")
         if "station_id" in obdf.columns and "station_id" in modeldf.columns:
             merged = pd.merge(

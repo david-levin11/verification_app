@@ -50,7 +50,7 @@ def footer(path, size, modified_ns):
         return names,result,parquet.metadata.num_rows
 
 
-def coverage(root, model, element, refs_root=None):
+def _single_product_coverage(root, model, element, refs_root=None):
     result=Coverage(model,element)
     obs=model in ['obs','urma','aprfc'];cfg=get_element_config(element)
     member = REFS_MEMBERS.get(model)
@@ -114,6 +114,19 @@ def coverage(root, model, element, refs_root=None):
                 result.issues.append(f'{path.name} could not be checked. Ask the archive administrator to check this file.')
                 # Unreadable files cannot establish usable date coverage.
     result.spans=sorted(by_month.values())
+    return result
+
+
+def coverage(root, model, element, refs_root=None):
+    result = _single_product_coverage(root, model, element, refs_root)
+    if model == 'aprfc' and element == 'precip24hr':
+        # Either archive can establish potential reference coverage. Footer
+        # dates alone cannot establish four eligible consecutive reports.
+        components = _single_product_coverage(root, model, 'precip6hr', refs_root)
+        result.spans = sorted(set(result.spans + components.spans))
+        result.issues = [f'24-hour: {issue}' for issue in result.issues] + [
+            f'6-hour: {issue}' for issue in components.issues]
+        result.unknown = result.unknown or components.unknown
     return result
 
 
@@ -201,6 +214,9 @@ def preflight(sources,start,end,container=None):
         if source.spans:
             ui.caption(f'{source.label}: '+f'{min(a for a,b in source.spans):%b %d, %Y}–{max(b for a,b in source.spans):%b %d, %Y} UTC.')
         if source.issues:ui.warning(source.label+': '+' '.join(source.issues[:3]))
+        if source.model == 'aprfc' and source.element == 'precip24hr':
+            ui.caption('APRFC dates show potential coverage from native daily or six-hour archives; '
+                       'four eligible consecutive component windows are checked at load time.')
         if source.model in REFS_MEMBERS:
             ui.caption('Date coverage is for the source files. The selected member and lag are checked when data load.')
         if source.unknown:ui.caption('Some exact dates are unavailable in the archive metadata; the month is shown as an estimate.')

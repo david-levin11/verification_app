@@ -1,5 +1,5 @@
 """Read two forecast archives and one observation archive for comparison."""
-from aprfc_observations import load_aprfc_observations
+from aprfc_observations import load_aprfc_24hr_observations, load_aprfc_observations
 from datetime import date, datetime
 import duckdb
 import pandas as pd
@@ -45,6 +45,12 @@ def load_comparison_data(root, model_a, model_b, obs, element, start, end,
         raise ValueError('Observation time tolerance must be non-negative')
     warnings = []
     def query(model, observation=False):
+        if observation and model == 'aprfc' and element == 'precip24hr':
+            with duckdb.connect() as connection:
+                connection.execute("SET TimeZone = 'UTC'")
+                frame, note = load_aprfc_24hr_observations(connection, root, stations, start, end)
+                warnings.append(note)
+                return frame
         if observation:
             padding = tolerance if model not in {'urma', 'aprfc'} and get_pairing_method(element) == 'time' else pd.Timedelta(0)
             lo, hi = start - padding, end + padding

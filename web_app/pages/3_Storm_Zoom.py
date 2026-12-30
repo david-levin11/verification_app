@@ -1,4 +1,4 @@
-from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary, observation_source_label
+from aprfc_observations import aprfc_match_caption, aprfc_qc_summary, observation_source_label
 from chart_downloads import figure_png, render_chart
 from data_downloads import DataDownloads
 downloads = DataDownloads('storm')
@@ -101,7 +101,7 @@ if daily:
     st.sidebar.caption('Daily temperature observations match the forecast date. Reporting-time tolerance does not apply; the observed measurement windows appear in the results.')
 elif obs == 'aprfc':
     minutes = 0
-    st.sidebar.caption(APRFC_MATCH_CAPTION)
+    st.sidebar.caption(aprfc_match_caption(element))
 elif obs == 'urma':
     minutes = 0
     st.sidebar.caption('URMA matches the exact valid time at each site.')
@@ -312,7 +312,7 @@ if comparing:
 if daily:
     matching_label = 'matched by window start date'
 elif saved['obs'] == 'aprfc':
-    matching_label = 'matched to eligible APRFC QC gauges on exact six-hour UTC windows'
+    matching_label = f"matched to eligible APRFC QC gauges on exact {cfg['accum_hours']}-hour UTC windows"
 elif saved['obs'] == 'urma':
     matching_label = 'matched to exact URMA valid times'
 else:

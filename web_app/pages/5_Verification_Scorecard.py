@@ -1,6 +1,6 @@
 """Rank available models for one field and forecast lead range."""
 
-from aprfc_observations import APRFC_MATCH_CAPTION, aprfc_qc_summary, observation_source_label
+from aprfc_observations import APRFC_PROVENANCE_COLUMNS, aprfc_match_caption, aprfc_qc_summary, observation_source_label
 from pathlib import Path
 
 import pandas as pd
@@ -74,7 +74,7 @@ operator = ui.sidebar.selectbox('Event direction', operators,
 minutes = (0 if obs in {'urma', 'aprfc'} or get_pairing_method(element) == 'date' else
            ui.sidebar.number_input('Observation tolerance (minutes)', 0, 180, 60, step=5))
 if obs == 'aprfc':
-    st.sidebar.caption(APRFC_MATCH_CAPTION)
+    st.sidebar.caption(aprfc_match_caption(element))
 percentile = '50'
 if any(is_probabilistic(model, element) for model in models):
     percentile = ui.sidebar.selectbox('Point forecast percentile', PERCENTILES, index=PERCENTILES.index('50'))
@@ -131,7 +131,7 @@ if context != saved:
 if messages:
     downloads.add_json(messages, name='Model archive diagnostics')
 if saved['obs'] == 'aprfc':
-    st.caption(APRFC_MATCH_CAPTION)
+    st.caption(aprfc_match_caption(saved['element']))
     if messages:
         for name, message in messages.items():
             if (qc_summary := aprfc_qc_summary(message)):
@@ -145,6 +145,14 @@ if missing:
 if saved['element'] != element:
     st.info('Select the completed run’s element or build a new scorecard to apply an event threshold.')
     downloads.stop()
+if saved['obs'] == 'aprfc' and element == 'precip24hr':
+    # These are available matched cases before the user chooses shared or
+    # model-specific score samples, so retain that distinction in the CSV name.
+    columns = ['station_id', 'init_time', 'valid_time', 'forecast_hour', 'model_value',
+               'obs_value', 'obs_station_id', 'obs_window_start', 'obs_window_end', *APRFC_PROVENANCE_COLUMNS]
+    downloads.add(pd.concat([frame.loc[:, frame.columns.intersection(columns)].assign(model=name)
+                             for name, frame in frames.items()], ignore_index=True),
+                  name='APRFC 24-hour available matched cases')
 shared = sample_mode == 'Shared cases'
 point, probability = build_scorecards(frames, element, threshold, operator, saved['percentile'], shared)
 low_high = 'All archived leads' if saved['lead_range'] is None else f'{saved["lead_range"][0]}–{saved["lead_range"][1]} h leads'

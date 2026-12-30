@@ -1,5 +1,6 @@
 """Consistent controls, with independent durable settings on each page."""
 from aprfc_mask import mask_control
+from forecast_lead_controls import shared_lead_controls
 from aprfc_observations import aprfc_match_caption, observation_source_label
 import pandas as pd
 import streamlit as st
@@ -9,9 +10,9 @@ from wind_verification import COMPASS_SECTORS
 from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from forecast_archive import refs_root_control
 from refs_members import MEMBER_TIMING_CAPTION, REFS_MEMBERS, model_option_label
-from config import (MODELS, PERCENTILES, FORECAST_PROJECTION_GROUPS,
+from config import (MODELS, PERCENTILES,
     get_available_elements, get_available_obs_sources, get_available_category_sets,
-    get_element_config, get_projection_lead_bounds,
+    get_element_config,
     is_probabilistic)
 
 
@@ -53,24 +54,12 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
             index=PERCENTILES.index(element_cfg['default_percentile']), key='ui_percentile')
     else:
         st.sidebar.caption('Deterministic model/element: percentile verification disabled.')
-    st.sidebar.markdown('### Forecast Projection')
-    use_all = model == 'urma' or ui.checkbox('Use all forecast hours', key='ui_use_all_forecast_hours')
-    projections = [p for p in FORECAST_PROJECTION_GROUPS if p != 'All']
-    forecast_projection_start = forecast_projection_end = None
+    lead_selection = shared_lead_controls(ui, page_key, analysis_only=model == 'urma')
+    forecast_projection = lead_selection.label
+    forecast_projection_start = lead_selection.start if not lead_selection.all_hours and lead_selection.mode == 'days' else None
+    forecast_projection_end = lead_selection.end if not lead_selection.all_hours and lead_selection.mode == 'days' else None
     forecast_hours = None
-    forecast_lead_range = None
-    if use_all or not projections:
-        forecast_projection = 'All'
-        st.sidebar.caption('URMA analyses have zero forecast lead.' if model == 'urma'
-                           else 'Use every archived forecast projection; no cadence or lead whitelist is applied.')
-    else:
-        forecast_projection_start = ui.selectbox('Start projection', projections, key='ui_forecast_projection_start')
-        forecast_projection_end = ui.selectbox('End projection', projections,
-            index=min(2, len(projections)-1), key='ui_forecast_projection_end')
-        forecast_lead_range = get_projection_lead_bounds(forecast_projection_start, forecast_projection_end)
-        forecast_projection = f'{forecast_projection_start} through {forecast_projection_end}'
-        low,high=forecast_lead_range
-        st.sidebar.caption(f'Use all available leads {">" if low else "≥"}{low} through {high} h. Missing projections are skipped.')
+    forecast_lead_range = lead_selection.bounds
     sources = [*forecast_coverage[element], coverage(archive_root, obs, element, refs_root)]
     default_start,default_end=latest_dates(sources)
     seed_dates(page_key,[f'{page_key}_ui_start_date',f'{page_key}_ui_end_date'],
@@ -83,7 +72,7 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
     d1, d2 = ui.columns(2)
     start_date = d1.date_input('Start Date', default_start, key='ui_start_date')
     end_date = d2.date_input('End Date', default_end, key='ui_end_date')
-    can_run=preflight(sources,start_date,end_date,st.sidebar)
+    can_run=preflight(sources,start_date,end_date,st.sidebar) and lead_selection.valid
     thresholds = element_cfg['thresholds']
     threshold = ui.selectbox(f"Threshold ({element_cfg['units']})", thresholds,
         index=thresholds.index(element_cfg['default_threshold']), key=f'ui_threshold_{element}')
@@ -126,6 +115,7 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
         element_cfg=element_cfg, model_is_probabilistic=model_is_probabilistic, percentile=percentile,
         forecast_projection=forecast_projection, forecast_projection_start=forecast_projection_start,
         forecast_projection_end=forecast_projection_end, forecast_hours=forecast_hours, forecast_lead_range=forecast_lead_range,
+        include_lower_lead=lead_selection.include_lower,
         start_date=start_date, end_date=end_date, threshold=threshold,
         threshold_operator=threshold_operator, obs_time_tolerance=obs_time_tolerance, category_set=category_set,
         minimum_observed_speed=minimum_observed_speed, observed_sectors=observed_sectors,

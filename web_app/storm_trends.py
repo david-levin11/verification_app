@@ -86,6 +86,7 @@ def render_valid_time_storm(context, metadata, can_run, ui, downloads):
                     context['stations'], [], None, {}, context['percentile'], element=element,
                     archive_root=context['archive_root'], refs_root=context['refs_root'],
                     obs_time_tolerance=tolerance, include_station_aliases=True,
+                    forecast_lead_range=context.get('lead_range'), include_lower_lead=context.get('include_lower_lead', True),
                 )
                 pairs = pd.DataFrame()
                 if not forecasts.empty and not observations.empty:

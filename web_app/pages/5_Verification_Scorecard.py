@@ -14,8 +14,10 @@ from config import (MODELS, PERCENTILES, get_available_elements, get_available_o
                     get_element_config, get_pairing_method, is_probabilistic)
 from data_downloads import DataDownloads
 from feedback_form import show_feedback
+from page_help import render_page_help, ETS_HELP
 from forecast_archive import probability_description, refs_root_control
 from page_controls import PageControls
+from forecast_lead_controls import shared_lead_controls
 from refs_members import MEMBER_CYCLE_CAPTION, REFS_MEMBERS, model_label
 from scorecard import SCORECARD_METRICS, build_scorecards, load_scorecard_cases, plot_scorecard
 from station_metadata import normalize_station_metadata, network_elevation_controls
@@ -25,6 +27,7 @@ from station_selection import parse_station_ids, selected_station_ids
 ui = PageControls('scorecard')
 downloads = DataDownloads('scorecard')
 st.title('Verification Scorecard')
+render_page_help('scorecard')
 st.caption('Compare models for one element, verification period, and forecast lead range.')
 
 paths = configured_paths()
@@ -58,14 +61,8 @@ if any(model in REFS_MEMBERS for model in models):
     st.caption(MEMBER_CYCLE_CAPTION + ' The scorecard CSV includes the original source lead range.')
 if not available:
     st.info('No model archive overlaps the selected period for this element.')
-if ui.sidebar.checkbox('Use all archived forecast leads', value=True):
-    lead_range = None
-else:
-    low = ui.sidebar.number_input('Minimum forecast lead (hours)', min_value=0, value=0)
-    high = ui.sidebar.number_input('Maximum forecast lead (hours)', min_value=0, value=72)
-    lead_range = (low, high)
-    if low > high:
-        st.error('Maximum forecast lead must be at least the minimum.')
+lead_selection = shared_lead_controls(ui.sidebar, 'scorecard')
+lead_range = lead_selection.bounds
 
 threshold = ui.sidebar.number_input(f'Event threshold ({cfg["units"]})',
                                     value=float(cfg['default_threshold']), key=f'threshold_{element}')
@@ -115,11 +112,11 @@ else:
 
 st.caption(f'{len(stations):,} station IDs requested.')
 context = dict(models=models, obs=obs, element=element, start=start, end=end, stations=stations,
-               lead_range=lead_range, percentile=percentile, tolerance=f'{minutes}min',
+               lead_range=lead_range, include_lower_lead=lead_selection.include_lower, percentile=percentile, tolerance=f'{minutes}min',
                archive_root=paths['archive_root'], refs_root=refs_root)
 show_feedback('Verification Scorecard', context)
 if st.button('Build scorecard', type='primary', disabled=not (
-        valid_dates and models and stations and (lead_range is None or low <= high))):
+        valid_dates and models and stations and lead_selection.valid)):
     with st.spinner('Pairing forecasts and observations across the selected models…'):
         frames, messages = load_scorecard_cases(**context, metadata=metadata)
         st.session_state.scorecard_run = (context, frames, messages)
@@ -168,7 +165,7 @@ if saved['obs'] == 'aprfc' and element == 'precip24hr':
                   name='APRFC 24-hour available matched cases')
 shared = sample_mode == 'Shared cases'
 point, probability = build_scorecards(frames, element, threshold, operator, saved['percentile'], shared)
-low_high = 'All archived leads' if saved['lead_range'] is None else f'{saved["lead_range"][0]}–{saved["lead_range"][1]} h leads'
+low_high = 'All archived leads' if saved['lead_range'] is None else f'{"≥" if saved.get("include_lower_lead", True) else ">"}{saved["lead_range"][0]}–{saved["lead_range"][1]} h leads'
 subtitle = (f'{cfg["label"]}  ·  {saved["start"]:%Y-%m-%d} to {saved["end"]:%Y-%m-%d} UTC  ·  {low_high}\n'
             f'Event {operator} {threshold:g} {cfg["units"]}  ·  {sample_mode}')
 if saved['obs'] in MASK_SOURCES:
@@ -190,6 +187,7 @@ st.caption('Each row shows the forecast–observation pair count and actual lead
            'frequency bias near 1. Frequency bias is forecast events divided by observed events.')
 downloads.add(point.assign(sample=sample_mode, threshold=threshold, operator=operator,
                            start=saved['start'], end=saved['end'], element=element, observation_source=saved['obs']), name='Point forecast scorecard')
+st.markdown(ETS_HELP)
 if not probability.empty:
     if probability.n_prob.any():
         render_chart(plot_scorecard(probability, ['brier_score', 'reliability_error', 'probability_bias_pp'],

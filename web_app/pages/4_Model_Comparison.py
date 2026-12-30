@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from feedback_form import show_feedback
+from page_help import render_page_help
 from config import (MODELS, PERCENTILES, CATEGORY_CONFIG, get_available_elements,
                     get_available_obs_sources, get_element_config, get_pairing_method, is_probabilistic)
 from comparison_loader import load_comparison_data
@@ -29,6 +30,8 @@ from comparison_plots import (plot_group_scores, plot_probability_comparison,
 
 from archive_availability import coverage, forecast_element_choices, latest_dates, seed_dates, preflight
 from page_controls import PageControls
+from forecast_lead_controls import shared_lead_controls
+from archive_files import forecast_archive_lookback
 from station_selection import station_ids_input, parse_station_ids, sync_map_selection
 from station_metadata import read_station_metadata, network_elevation_controls, station_context_table
 from precipitation_skill import PRECIPITATION_ELEMENTS
@@ -40,6 +43,7 @@ ui = PageControls('compare')
 sync_map_selection('compare', 'compare_stations')
 
 st.title('Model Comparison')
+render_page_help('compare')
 st.caption('Both selections are scored against the same reference on matched targets.')
 models=MODELS
 archive_root=configured_paths()['archive_root']
@@ -74,9 +78,10 @@ start=d1.date_input('Start Date',default_start,key='compare_start')
 end=d2.date_input('End Date',default_end,key='compare_end')
 can_run=preflight(sources,start,end,st.sidebar)
 lead_side = 'B' if model_a == 'urma' else 'A'
-l1,l2=ui.sidebar.columns(2)
-lead_min=l1.number_input(f'{lead_side} minimum lead (h)',0,240,0,step=3,key='compare_lead_min')
-lead_max=l2.number_input(f'{lead_side} maximum lead (h)',0,240,168,step=3,key='compare_lead_max')
+lead_selection = shared_lead_controls(ui.sidebar, 'compare')
+lead_min, lead_max = lead_selection.bounds or (0, None)
+ui.sidebar.caption(f'Forecast range applies to Model {lead_side}; the other model is matched at shared valid targets.')
+can_run = can_run and lead_selection.valid
 threshold=ui.sidebar.selectbox(f'Event threshold ({cfg["units"]})',cfg['thresholds'],
     index=cfg['thresholds'].index(cfg['default_threshold']),key=f'compare_threshold_{element}')
 operators=['>=','>','<=','<']
@@ -158,6 +163,7 @@ if element in ['wind', 'gust']:
 
 context=dict(model_a=model_a,model_b=model_b,element=element,obs=obs,percentile_a=percentile_a,
     percentile_b=percentile_b,start=start,end=end,lead_min=lead_min,lead_max=lead_max,
+    include_lower_lead=lead_selection.include_lower,
     threshold=threshold,operator=operator,obs_minutes=obs_minutes,offset=offset,
     ref_tolerance=ref_tolerance,stations=stations,
     archive_root=archive_root,refs_root=refs_root,use_dir=use_dir,dir_min=dir_min,dir_max=dir_max,
@@ -168,10 +174,13 @@ show_feedback("Model Comparison", context)
 
 if st.button('Run Model Comparison',type='primary',key='compare_run',disabled=not can_run):
     try:
-        if lead_min>lead_max:raise ValueError('Minimum lead must not exceed maximum lead')
+        if not lead_selection.valid:raise ValueError('Minimum lead must not exceed maximum lead')
         if not stations:raise ValueError('Select at least one station')
         # B may be older and daily target labels may differ from endpoints.
-        horizon=lead_max+abs(offset)+ref_tolerance+48
+        max_lead = lead_max if lead_max is not None else max(
+            forecast_archive_lookback(archive_root, model, element, start, end, refs_root)
+            for model in (model_a, model_b))
+        horizon=max_lead+abs(offset)+ref_tolerance+48
         with st.spinner('Loading forecasts and matching common verification cases...'):
             a,b,o,warnings=load_comparison_data(archive_root,model_a,model_b,obs,element,start,end,stations,
                 horizon,f'{obs_minutes}min',refs_root=refs_root,include_station_aliases=True)
@@ -179,6 +188,7 @@ if st.button('Run Model Comparison',type='primary',key='compare_run',disabled=no
             pairs,diagnostics=comparison_cases(a,b,o,model_a,model_b,element,percentile_a,percentile_b,
                 obs_source=obs,obs_time_tolerance=f'{obs_minutes}min',offset_hours=offset,
                 reference_tolerance=f'{ref_tolerance}h',lead_min=lead_min,lead_max=lead_max,
+                include_lower_lead=lead_selection.include_lower,
                 matching='reference',crosswalk=crosswalk)
             if use_dir:
                 pairs = filter_observed_sector(pairs, dir_min, dir_max)

@@ -13,7 +13,8 @@ from quantile_plume import draw_quantile_plume
 
 def compare_storm_runs(a, b, observations, model_a, model_b, element, init,
                        percentile_a=None, percentile_b=None, offset_hours=0,
-                       reference_tolerance='1h', obs_source='obs', obs_tolerance='1h'):
+                       reference_tolerance='1h', obs_source='obs', obs_tolerance='1h', *,
+                       lead_range=None, include_lower_lead=True):
     """Choose one nearest B run, then score only common targets against one report.
 
     Selecting a run once prevents different missing projections from silently
@@ -39,10 +40,11 @@ def compare_storm_runs(a, b, observations, model_a, model_b, element, init,
         selected = runs.iloc[0]['init']
         b = b[b.init_time.eq(selected)].copy()
     forecast = b if model_a == 'urma' and model_b != 'urma' else a
+    lead_min, lead_max = lead_range or (0, float(forecast.forecast_hour.max()) if not forecast.empty else 0)
     shared, diagnostics = comparison_cases(a, b, observations, model_a, model_b, element,
         percentile_a, percentile_b, obs_source=obs_source, obs_time_tolerance=obs_tolerance,
         offset_hours=offset_hours, reference_tolerance=reference_tolerance,
-        lead_max=float(forecast.forecast_hour.max()) if not forecast.empty else 0)
+        lead_min=lead_min,lead_max=lead_max,include_lower_lead=include_lower_lead)
     diagnostics.update(desired_b_init=desired, selected_b_init=selected)
     if not shared.empty:
         shared['a_error'] = shared.a_model_value-shared.obs_value

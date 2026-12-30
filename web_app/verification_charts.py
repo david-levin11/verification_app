@@ -10,6 +10,7 @@ from chart_downloads import render_chart
 from comparison import METRIC_LABELS, POINT_METRICS, PROB_METRICS, grouped_scores, summary_for
 from config import get_element_config
 from precipitation_skill import threshold_skill
+from page_help import ETS_HELP, FSS_HELP
 
 
 def score_groups(cases, source, coordinate, element, threshold, operator, metric,
@@ -62,8 +63,10 @@ def render_time_scores(cases, element, threshold, operator, labels, ui, download
     units = settings['units']
     if metric in {'bias', 'mae', 'rmse'}:
         metric_label += f' ({units})'
-    if metric in {'pod', 'far', 'csi', 'frequency_bias', 'brier_score', 'reliability_error'}:
+    if metric in {'pod', 'far', 'csi', 'ets', 'frequency_bias', 'brier_score', 'reliability_error'}:
         st.caption(f'Event threshold is {operator} {threshold:g} {units}.')
+    if metric == 'ets':
+        st.markdown(ETS_HELP)
     prefix = f'{lead_side}_' if comparison else ''
     axes = (
         (prefix + 'forecast_hour', 'forecast_lead_hours', 'Forecast lead (hours)', 'Scores by forecast lead'),
@@ -147,4 +150,6 @@ def render_precipitation_skill(cases, element, operator, labels, metadata, ui, d
         ax.grid(alpha=0.25)
         ax.legend()
     render_chart(fig, 'Precipitation skill by threshold')
+    st.markdown(ETS_HELP)
+    st.markdown(FSS_HELP)
     downloads.add(table.assign(forecast=table.forecast.map(labels)), name='Precipitation skill by threshold')

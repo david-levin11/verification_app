@@ -205,11 +205,16 @@ def fetch_data(
             """
             model_params = [modelfiles] + query_stations + [query_start, query_end]
 
+    if analysis_mode == 'Storm Specific Zoom' and forecast_lead_range is not None:
+        lower_operator = '>=' if low == 0 or include_lower_lead else '>'
+        modelquery += f" AND forecast_hour {lower_operator} ? AND forecast_hour <= ?"
+        model_params += [low, high]
+
     try:
         register_forecast_archive(con,modelfiles,model,element)
         modelquery=modelquery.replace('read_parquet(?, union_by_name=true)','forecast_archive')
         model_params=model_params[1:]
-        if forecast_lead_range is not None and include_lower_lead:
+        if forecast_lead_range is not None:
             columns = con.table('forecast_archive').columns
             if 'forecast_hour' not in columns and {'init_time', 'valid_time'}.issubset(columns):
                 lead = '(epoch(valid_time - init_time) / 3600.0)'

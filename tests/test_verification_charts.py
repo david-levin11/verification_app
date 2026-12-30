@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 from precipitation_skill import threshold_skill
 from verification_charts import score_groups
+from page_help import ETS_HELP, FSS_HELP
 
 
 def test_exact_leads_and_valid_hours_keep_shared_comparison_cases():
@@ -116,3 +117,7 @@ def test_three_pages_offer_precip_skill_and_time_chart_downloads(tmp_path):
             assert f'Download {chart} (PNG)' in labels, (key, labels)
             assert f'Download {chart} (CSV)' in labels, (key, labels)
         assert not any('FSS needs at least two' in info.value for info in app.info)
+        # Help is useful before running, but the explanations must also be
+        # visible alongside the precipitation skill graphics.
+        assert sum(item.value == ETS_HELP for item in app.markdown) >= 2
+        assert sum(item.value == FSS_HELP for item in app.markdown) >= 2

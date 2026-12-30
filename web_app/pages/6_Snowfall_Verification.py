@@ -15,11 +15,13 @@ from archive_paths import configured_paths
 from chart_downloads import figure_png, render_chart
 from color_scales import color_mapping, render_colorbar, scale_controls, clipping_caption
 from page_controls import PageControls
+from forecast_lead_controls import shared_lead_controls, lead_mask
 from time_controls import hour_select, archive_time_label
 from comparison_plots import station_map_view
 from config import PERCENTILES
 from data_downloads import DataDownloads
 from feedback_form import show_feedback
+from page_help import render_page_help
 from snowfall_events import (ALL_SNOW, DURATIONS, INTERVAL_SUM, QUANTILES, RUN, describe_spread,
                              event_products, has_percentiles, load_event_forecasts, match_event_reports,
                              read_event, score_event_pairs)
@@ -122,6 +124,9 @@ def render_site_spread(pairs, products, event_start, event_end, duration, downlo
     downloads.add(history, 'Snowfall spread by lead')
 
 st.title('Snowfall Event Verification')
+render_page_help('snowfall')
+lead_selection = shared_lead_controls(PageControls('snowfall').sidebar, 'snowfall')
+st.sidebar.caption('For snowfall, the range applies to the complete accumulation’s actual ending lead, not its component forecasts.')
 show_feedback('Snowfall Event Verification')
 st.caption('Verify QC-reviewed snowfall totals in inches. All event and forecast times are UTC.')
 paths = configured_paths()
@@ -236,12 +241,19 @@ if valid.empty:
     st.warning('Select at least one usable snowfall report.')
     st.stop()
 
-params = (event_key, event_start, event_end, duration, tolerance, radius, tuple(chosen), ratio, percentile, tuple(excluded))
-if st.button('Run snowfall verification', type='primary', disabled=not chosen):
+params = (event_key, event_start, event_end, duration, tolerance, radius, tuple(chosen), ratio, percentile, tuple(excluded), lead_selection.bounds, lead_selection.include_lower)
+if st.button('Run snowfall verification', type='primary', disabled=not chosen or not lead_selection.valid):
     with st.spinner('Reading forecast windows and matching reports…'):
         forecasts, notes = load_event_forecasts(paths['archive_root'], paths['refs_root'],
                                                 {name: products[name] for name in chosen}, event_end,
                                                 duration, pd.Timedelta(minutes=tolerance), ratio, percentile)
+        if not forecasts.empty and lead_selection.bounds is not None:
+            complete_products = set(forecasts.product_source)
+            forecasts = forecasts.loc[lead_mask(forecasts.actual_lead_hours, lead_selection.bounds,
+                                                lead_selection.include_lower)].copy()
+            excluded_products = complete_products - set(forecasts.product_source)
+            for product in sorted(excluded_products):
+                notes.append(f'{product}: no complete snowfall forecasts fall within the selected forecast projection range.')
         matched, pairs = pd.DataFrame(), pd.DataFrame()
         if not forecasts.empty:
             try:

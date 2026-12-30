@@ -536,6 +536,11 @@ def main():
 
     print("Fetching Synoptic AK station metadata...")
     station_df = fetch_synoptic_ak_stations(token)
+    from web_app.synoptic_networks import fetch_network_catalog, enrich_network_names
+    catalog = fetch_network_catalog(token, timeout=30)
+    if not catalog:
+        print("Synoptic network catalog unavailable; retaining known offline names and network IDs.")
+    station_df = enrich_network_names(station_df, catalog)
     print(f"Retrieved {len(station_df):,} AK stations from Synoptic.")
 
     stations = stations_to_gdf(station_df)

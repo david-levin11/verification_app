@@ -13,11 +13,13 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from feedback_form import show_feedback
+from page_help import render_page_help
 from config import (MODELS, PERCENTILES, get_available_elements, get_available_obs_sources,
                     get_element_config, is_probabilistic)
 from data_loader import fetch_data
 from plots import plot_storm_timeseries
 from page_controls import PageControls
+from forecast_lead_controls import shared_lead_controls
 from station_metadata import normalize_station_metadata, network_elevation_controls, station_context_table
 from station_selection import parse_station_ids, selected_station_ids
 from station_crosswalk import (apply_station_crosswalk, canonical_station_ids,
@@ -57,6 +59,7 @@ section.main { overflow-y: auto !important; }
 }
 </style>''', unsafe_allow_html=True)
 st.title('Storm Specific Zoom')
+render_page_help('storm')
 st.caption('All displayed times are UTC.')
 mode = ui.radio('Storm view', ['By initialization time', 'By valid time'], horizontal=True, key='view')
 by_valid_time = mode == 'By valid time'
@@ -90,6 +93,9 @@ if compare_enabled:
         st.sidebar.caption('B initialization = A initialization + offset. A negative offset uses an earlier B run. One nearest available B run is selected within tolerance. Scores use shared targets and the same matched observation.')
 obs = ui.sidebar.selectbox('Verification Source', get_available_obs_sources(element, model, model_b), format_func=observation_source_label)
 obs = mask_control(ui.sidebar, obs, element)
+lead_selection = shared_lead_controls(ui.sidebar, 'storm', analysis_only=model == 'urma' and not compare_enabled)
+if model == 'urma' and compare_enabled:
+    ui.sidebar.caption('Forecast range applies to comparison Model B; URMA analyses remain at zero lead.')
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model,model_b])
 if model in REFS_MEMBERS or model_b in REFS_MEMBERS:
     st.caption(MEMBER_TIMING_CAPTION)
@@ -159,6 +165,7 @@ else:
     start = left.date_input('Plot Start Date', default_start)
     end = right.date_input('Plot End Date', default_end)
     can_run = preflight(sources, start, end)
+can_run = can_run and lead_selection.valid
 scope = ui.radio('Stations to load', ['Filtered metadata stations', 'Verification Overview selections',
                                       'Choose specific sites'],
                  key='storm_station_scope', horizontal=True)
@@ -199,6 +206,7 @@ candidate_crosswalk = resolve_station_crosswalk(stations, metadata)
 st.caption(f'{len(canonical_station_ids(stations, candidate_crosswalk)):,} stations requested. Maps require metadata coordinates; station plots and scores do not.')
 context=dict(model=model,element=element,obs=obs,percentile=percentile,threshold=threshold,
     operator=operator,minutes=minutes,init=init_text,start=start,end=end,stations=stations,
+    lead_range=lead_selection.bounds,include_lower_lead=lead_selection.include_lower,
     archive_root=archive_root,refs_root=refs_root,metadata_path=metadata_path,compare_enabled=compare_enabled,
     model_b=model_b,percentile_b=percentile_b,offset_hours=offset_hours,reference_hours=reference_hours)
 
@@ -216,7 +224,9 @@ if st.button('Generate Storm Timeseries',type='primary',disabled=not (can_run an
         with st.spinner(f'Loading one {model_label(model)} run for {len(stations):,} station(s)...'):
             modeldf,obdf,message=fetch_data('Storm Specific Zoom',model,obs,start,end,stations,[],init,
                 {},percentile,element=element,archive_root=archive_root,obs_time_tolerance=f'{minutes}min',
-                refs_root=refs_root,include_station_aliases=True)
+                refs_root=refs_root,include_station_aliases=True,
+                forecast_lead_range=lead_selection.bounds if model != 'urma' else None,
+                include_lower_lead=lead_selection.include_lower)
             if modeldf.empty:raise ValueError(message or 'No model forecasts found for this run and event period.')
             shared=pd.DataFrame();comparison_diagnostics={};comparison_warnings=[]
             b_frame = None
@@ -241,7 +251,8 @@ if st.button('Generate Storm Timeseries',type='primary',disabled=not (can_run an
                 try:
                     b_frame = apply_station_crosswalk(b_frame, crosswalk, 'source_station_id')
                     shared,comparison_diagnostics=compare_storm_runs(modeldf,b_frame,obdf,model,model_b,element,init,
-                        percentile,percentile_b,offset_hours,f'{reference_hours}h',obs,f'{minutes}min')
+                        percentile,percentile_b,offset_hours,f'{reference_hours}h',obs,f'{minutes}min',
+                        lead_range=lead_selection.bounds,include_lower_lead=lead_selection.include_lower)
                     if 'refs' in [model,model_b] and not shared.empty:
                         for side,name in [('a',model),('b',model_b)]:
                             if is_probabilistic(name,element):

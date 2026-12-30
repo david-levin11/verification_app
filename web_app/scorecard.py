@@ -61,14 +61,14 @@ def valid_time_pairs(forecasts, observations, model, obs, element, percentile, t
 
 
 def load_scorecard_cases(models, obs, element, start, end, stations, lead_range,
-                         percentile, tolerance, archive_root, refs_root, metadata):
+                         percentile, tolerance, archive_root, refs_root, metadata, include_lower_lead=True):
     data, messages = {}, {}
     for model in models:
         forecasts, observations, message = fetch_data(
             'Verification Scorecard', model, obs, start, end, stations, [], None, {},
             percentile, element=element, archive_root=archive_root, refs_root=refs_root,
             obs_time_tolerance=tolerance, forecast_lead_range=lead_range,
-            include_lower_lead=True, include_station_aliases=True
+            include_lower_lead=include_lower_lead, include_station_aliases=True
         )
         if message:
             messages[model] = message

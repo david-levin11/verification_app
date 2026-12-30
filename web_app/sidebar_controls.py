@@ -1,4 +1,5 @@
 """Consistent controls, with independent durable settings on each page."""
+from aprfc_mask import mask_control
 from aprfc_observations import aprfc_match_caption, observation_source_label
 import pandas as pd
 import streamlit as st
@@ -44,6 +45,7 @@ def shared_sidebar_controls(show_category_set=False, page_key='map'):
     element = ui.selectbox('Element', elements, key='ui_element', format_func=element_labels.__getitem__)
     element_cfg = get_element_config(element)
     obs = ui.selectbox('Verification Source', get_available_obs_sources(element, model), key='ui_obs', format_func=observation_source_label)
+    obs = mask_control(ui, obs, element)
     model_is_probabilistic = is_probabilistic(model, element)
     percentile = None
     if model_is_probabilistic:

@@ -1,4 +1,6 @@
 """Read two forecast archives and one observation archive for comparison."""
+from aprfc_mask import MASK_SOURCE, load_and_mask_observations, observation_archive_source
+from aprfc_observations import APRFC_ELEMENTS
 from aprfc_observations import load_aprfc_24hr_observations, load_aprfc_observations
 from datetime import date, datetime
 import duckdb
@@ -22,6 +24,7 @@ def date_bounds(start, end):
 
 
 def archive_paths(root, model, element, start, end):
+    model = observation_archive_source(model)
     files, missing, _ = resolve_archive_paths(root, model, element, start, end,
                                               observation=model in ['obs', 'urma', 'aprfc'])
     return files, missing
@@ -35,6 +38,8 @@ def load_comparison_data(root, model_a, model_b, obs, element, start, end,
     Load observations once. Older source months are necessary when a target in
     the first days of a month is forecast by a run from the previous month.
     """
+    if obs == MASK_SOURCE and element not in APRFC_ELEMENTS:
+        raise ValueError('APRFC masking supports only precip6hr and precip24hr.')
     if not stations:
         raise ValueError('Select at least one station')
     if include_station_aliases:
@@ -61,7 +66,7 @@ def load_comparison_data(root, model_a, model_b, obs, element, start, end,
         read_end = (reference_archive_end(model, element, hi) if observation else
                     hi + (pd.Timedelta(days=1) if element == 'maxt' else pd.Timedelta(0)))
         files, missing, source_warnings = resolve_archive_paths(
-            root, model, element, read_start, read_end, observation=observation,refs_root=refs_root)
+            root, observation_archive_source(model) if observation else model, element, read_start, read_end, observation=observation,refs_root=refs_root)
         warnings.extend(source_warnings)
         if not files:
             raise ValueError(f'No usable {model.upper()} {element} archive files were found under {root}. ' + ' '.join(source_warnings))
@@ -92,11 +97,17 @@ def load_comparison_data(root, model_a, model_b, obs, element, start, end,
                          f'WHERE "{station_column}" IN (SELECT unnest(?)) '
                          f'AND ({time_expression}) BETWEEN ? AND ?')
             frame = connection.execute(statement, params+[stations, lo.to_pydatetime(), hi.to_pydatetime(warn=False)]).df()
+            if observation and model == MASK_SOURCE:
+                frame, note = load_and_mask_observations(connection, root, frame, stations, start, end,
+                                                         element, tolerance)
+                warnings.append(note)
         if element=='minrh':
             frame,notes=prepare_minrh(frame,None if observation else model)
             warnings.extend(notes)
         if not observation:warnings.extend(archive_diagnostics(frame,model))
         if observation:
+            if frame.empty and model == MASK_SOURCE:
+                return frame
             time_column = get_obs_time_column(element)
             if time_column not in frame:
                 raise ValueError(f'{model.upper()} archive lacks {time_column}')

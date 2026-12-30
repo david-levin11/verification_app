@@ -1,3 +1,4 @@
+from aprfc_mask import MASK_CAPTION, MASK_SOURCE, mask_summary
 from aprfc_observations import aprfc_match_caption, aprfc_qc_summary
 from chart_downloads import render_chart
 from data_downloads import DataDownloads
@@ -141,6 +142,8 @@ if st.button("Run Selected-Site Verification", type="primary", disabled=not cont
             )
 
             if message:
+                if obs == MASK_SOURCE and obdf.empty and (summary := mask_summary(message)):
+                    st.caption(summary)
                 if obs == "aprfc" and (qc_summary := aprfc_qc_summary(message)):
                     st.caption(qc_summary)
                 fatal_markers = [
@@ -205,6 +208,7 @@ if st.button("Run Selected-Site Verification", type="primary", disabled=not cont
                 compass_agreement(merged) if wind_settings['verify_direction'] else None
             )
             st.session_state['aggregate_gust_coverage'] = gust_observation_coverage(obdf) if element == 'gust' else None
+            st.session_state['aggregate_aprfc_mask_summary'] = mask_summary(message) if obs == MASK_SOURCE else None
             st.session_state["aggregate_merged"] = merged
             st.session_state["aggregate_summary"] = summary
             st.session_state["aggregate_context"] = {
@@ -258,6 +262,10 @@ if "aggregate_merged" in st.session_state and "aggregate_summary" in st.session_
 
     if result_context.get('obs') == 'aprfc':
         st.caption(aprfc_match_caption(result_context.get('element', element)))
+    elif result_context.get('obs') == MASK_SOURCE:
+        st.caption(MASK_CAPTION)
+        if st.session_state.get('aggregate_aprfc_mask_summary'):
+            st.caption(st.session_state['aggregate_aprfc_mask_summary'])
     if result_context.get('element') == 'gust' and st.session_state.get('aggregate_gust_coverage'):
         st.caption(st.session_state['aggregate_gust_coverage'])
     show_wind_subset(result_context, st.session_state.get('aggregate_wind_counts'))

@@ -1,4 +1,5 @@
 """Preflight date coverage from Parquet footers; never load full archives on startup."""
+from aprfc_mask import MASK_LABEL, MASK_SOURCE
 from aprfc_observations import aprfc_schema_issue
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -27,7 +28,7 @@ class Coverage:
 
     @property
     def label(self):
-        return ('Observations' if self.model=='obs' else model_label(self.model))+' '+get_element_config(self.element)['label']
+        return (MASK_LABEL if self.model==MASK_SOURCE else 'Observations' if self.model=='obs' else model_label(self.model))+' '+get_element_config(self.element)['label']
 
 
 def naive(value):
@@ -118,6 +119,29 @@ def _single_product_coverage(root, model, element, refs_root=None):
 
 
 def coverage(root, model, element, refs_root=None):
+    if model == MASK_SOURCE:
+        # Both source products must cover the requested dates. Footers
+        # establish potential overlap, not actual eligible station/windows.
+        regular = coverage(root, 'obs', element, refs_root)
+        qc = coverage(root, 'aprfc', element, refs_root)
+        result = Coverage(model, element)
+        # OBS reporting-time tolerance may reach across midnight. Footer
+        # spans have already been normalized to dates; allow adjacent dates
+        # conservatively, then enforce actual time tolerance during loading.
+        day = pd.Timedelta(days=1)
+        possible_obs = [(a-day,b+day) for a,b in regular.spans]
+        result.spans = sorted(set((max(a,c),min(b,d)) for a,b in possible_obs for c,d in qc.spans
+                                  if max(a,c)<=min(b,d)))
+        result.issues = ([f'OBS: {issue}' for issue in regular.issues]
+                         + [f'APRFC: {issue}' for issue in qc.issues])
+        if not regular.spans:
+            result.issues.append('No usable regular OBS archive dates.')
+        if not qc.spans:
+            result.issues.append('No usable APRFC QC archive dates.')
+        if regular.spans and qc.spans and not result.spans:
+            result.issues.append('Regular OBS and APRFC QC archive dates do not overlap.')
+        result.unknown = regular.unknown or qc.unknown
+        return result
     result = _single_product_coverage(root, model, element, refs_root)
     if model == 'aprfc' and element == 'precip24hr':
         # Either archive can establish potential reference coverage. Footer
@@ -214,6 +238,9 @@ def preflight(sources,start,end,container=None):
         if source.spans:
             ui.caption(f'{source.label}: '+f'{min(a for a,b in source.spans):%b %d, %Y}–{max(b for a,b in source.spans):%b %d, %Y} UTC.')
         if source.issues:ui.warning(source.label+': '+' '.join(source.issues[:3]))
+        if source.model == MASK_SOURCE:
+            ui.caption('Masked OBS dates show potential overlap with APRFC archives, allowing for reporting times across UTC midnight. '
+                       'Eligibility for each station and exact accumulation window is checked at load time.')
         if source.model == 'aprfc' and source.element == 'precip24hr':
             ui.caption('APRFC dates show potential coverage from native daily or six-hour archives; '
                        'four eligible consecutive component windows are checked at load time.')

@@ -17,6 +17,8 @@ rather than element-specific names like wind_speed_kt, precip_accum_6hr, etc.
 
 from __future__ import annotations
 
+from aprfc_mask import MASK_COLUMNS, MASK_SOURCE, match_masked_observations
+from aprfc_observations import APRFC_ELEMENTS
 from aprfc_observations import APRFC_PROVENANCE_COLUMNS, prepare_aprfc_observations, prefer_native_aprfc_daily
 import pandas as pd
 from minrh import prepare_minrh
@@ -334,6 +336,8 @@ def build_verification_pairs(
     optional_obs_cols = [obs_col, "obs_valid_time", "obs_station_id"]
     if obs == "aprfc":
         optional_obs_cols.extend(APRFC_PROVENANCE_COLUMNS)
+    elif obs == MASK_SOURCE:
+        optional_obs_cols.extend(MASK_COLUMNS)
     if element=='minrh':
         optional_obs_cols.extend(c for c in ['coverage_ok','n_obs','max_gap_minutes','first_report','last_report','rh_sensor'] if c in obdf)
     accum_hours = get_element_config(element).get("accum_hours")
@@ -484,6 +488,10 @@ def build_verification_pairs(
         elif "valid_time" not in merged.columns and model_pair_col in merged.columns:
             merged["valid_time"] = merged[model_pair_col]
 
+    elif obs == MASK_SOURCE:
+        if accum_hours not in {6, 24} or element not in APRFC_ELEMENTS:
+            raise ValueError("APRFC masking supports only precip6hr and precip24hr.")
+        merged = match_masked_observations(modeldf, obdf, tolerance, accum_hours)
     elif obs == "obs":
          # Nearest-time point observation matching.
         

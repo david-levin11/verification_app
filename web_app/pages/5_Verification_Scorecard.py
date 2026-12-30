@@ -1,5 +1,6 @@
 """Rank available models for one field and forecast lead range."""
 
+from aprfc_mask import MASK_SOURCE, MASK_CAPTION, mask_control, mask_summary, MASK_COLUMNS
 from aprfc_observations import APRFC_PROVENANCE_COLUMNS, aprfc_match_caption, aprfc_qc_summary, observation_source_label
 from pathlib import Path
 
@@ -32,6 +33,7 @@ fields = list(dict.fromkeys(field for available in model_fields.values() for fie
 element = ui.sidebar.selectbox('Element', fields, format_func=lambda field: get_element_config(field)['label'])
 cfg = get_element_config(element)
 obs = ui.sidebar.selectbox('Verification source', get_available_obs_sources(element), format_func=observation_source_label)
+obs = mask_control(ui.sidebar, obs, element)
 include_members = ui.sidebar.checkbox('Include individual REFS members')
 supported = [model for model, available in model_fields.items()
              if element in available and (include_members or model not in REFS_MEMBERS)]
@@ -136,6 +138,11 @@ if saved['obs'] == 'aprfc':
         for name, message in messages.items():
             if (qc_summary := aprfc_qc_summary(message)):
                 st.caption(f'{model_label(name)}: {qc_summary}')
+if saved['obs'] == MASK_SOURCE:
+    st.caption(MASK_CAPTION)
+    for name, message in messages.items():
+        if (summary := mask_summary(message)):
+            st.caption(f'{model_label(name)}: {summary}')
 if not frames:
     st.warning('No selected model produced matched forecast and observation cases for this request.')
     downloads.stop()
@@ -145,6 +152,12 @@ if missing:
 if saved['element'] != element:
     st.info('Select the completed run’s element or build a new scorecard to apply an event threshold.')
     downloads.stop()
+if saved['obs'] == MASK_SOURCE:
+    columns = ['station_id','init_time','valid_time','forecast_hour','model_value','obs_value',
+               'obs_valid_time','obs_station_id','obs_window_start','obs_window_end',*MASK_COLUMNS]
+    downloads.add(pd.concat([frame.loc[:, frame.columns.intersection(columns)].assign(model=name)
+                             for name,frame in frames.items()], ignore_index=True),
+                  name='APRFC-masked OBS available matched cases')
 if saved['obs'] == 'aprfc' and element == 'precip24hr':
     # These are available matched cases before the user chooses shared or
     # model-specific score samples, so retain that distinction in the CSV name.
@@ -158,7 +171,9 @@ point, probability = build_scorecards(frames, element, threshold, operator, save
 low_high = 'All archived leads' if saved['lead_range'] is None else f'{saved["lead_range"][0]}–{saved["lead_range"][1]} h leads'
 subtitle = (f'{cfg["label"]}  ·  {saved["start"]:%Y-%m-%d} to {saved["end"]:%Y-%m-%d} UTC  ·  {low_high}\n'
             f'Event {operator} {threshold:g} {cfg["units"]}  ·  {sample_mode}')
-if saved['obs'] == 'aprfc':
+if saved['obs'] == MASK_SOURCE:
+    subtitle += '  ·  OBS with APRFC QC mask'
+elif saved['obs'] == 'aprfc':
     subtitle += '  ·  APRFC QC gauges'
 if point.n.any():
     render_chart(plot_scorecard(point, SCORECARD_METRICS, 'Point forecast scorecard', 'n',

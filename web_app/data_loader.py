@@ -1,3 +1,5 @@
+from aprfc_mask import MASK_SOURCE, load_and_mask_observations, observation_archive_source
+from aprfc_observations import APRFC_ELEMENTS
 from aprfc_observations import load_aprfc_24hr_observations, load_aprfc_observations
 import duckdb
 import pandas as pd
@@ -16,6 +18,7 @@ LOCAL_ARCHIVE_ROOT = PROJECT_ROOT / "model"
 
 
 def generate_monthly_paths(root, model, element, start_date, end_date):
+    model = observation_archive_source(model)
     files, missing, _ = resolve_archive_paths(root, model, element, start_date, end_date,
                                               observation=model in ['obs', 'urma', 'aprfc'])
     return files, missing
@@ -60,6 +63,8 @@ def fetch_data(
         "Database error", or "Observation Database error" as fatal.
     """
 
+    if obs == MASK_SOURCE and element not in APRFC_ELEMENTS:
+        raise ValueError("APRFC masking supports only precip6hr and precip24hr.")
     query_start = pd.Timestamp(start_date)
     query_end = pd.Timestamp(end_date)
     # Sidebar date selections include the entire end date.
@@ -127,7 +132,7 @@ def fetch_data(
     obfiles = []
     if not aprfc_daily:
         obfiles, missing_obfiles, source_warnings = resolve_archive_paths(
-            archive_root, obs, element, obs_query_start, reference_archive_end(obs, element, obs_query_end), observation=True)
+            archive_root, observation_archive_source(obs), element, obs_query_start, reference_archive_end(obs, element, obs_query_end), observation=True)
         warnings.extend(source_warnings)
 
         if not obfiles:
@@ -289,6 +294,10 @@ def fetch_data(
                 warnings.append(note)
         else:
             obdf = con.execute(obquery, ob_params).df()
+            if obs == MASK_SOURCE:
+                obdf, note = load_and_mask_observations(
+                    con, archive_root, obdf, query_stations, query_start, query_end, element, tolerance)
+                warnings.append(note)
 
     except Exception as e:
         error_msg = str(e)

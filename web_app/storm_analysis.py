@@ -1,4 +1,5 @@
 """Single-run storm diagnostics using shared point and daily-date matching."""
+from aprfc_mask import MASK_COLUMNS, MASK_SOURCE
 from aprfc_observations import APRFC_PROVENANCE_COLUMNS, prepare_aprfc_observations
 import numpy as np
 import pandas as pd
@@ -74,6 +75,8 @@ def build_storm_cases(model_frame, observations, model, obs_source, element,
                'obs_time_offset_minutes', 'obs_station_id']
     if obs_source == 'aprfc':
         columns.extend(APRFC_PROVENANCE_COLUMNS)
+    elif obs_source == MASK_SOURCE:
+        columns.extend(MASK_COLUMNS)
     if accum_hours is not None and not pairs.empty:
         columns.extend(['obs_window_start', 'obs_window_end'])
     if element=='minrh' and not pairs.empty:

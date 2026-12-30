@@ -1,3 +1,4 @@
+from aprfc_mask import MASK_SOURCE, MASK_CAPTION, mask_control, mask_summary
 from aprfc_observations import aprfc_match_caption, aprfc_qc_summary, observation_source_label
 from chart_downloads import figure_png, render_chart
 from station_map import comparison_station_map
@@ -55,6 +56,7 @@ forecast_coverage, element_labels = forecast_element_choices(archive_root, [mode
 element = ui.sidebar.selectbox('Shared element', common, key='compare_element', format_func=element_labels.__getitem__)
 cfg=get_element_config(element)
 obs=ui.sidebar.selectbox('Verification Source',get_available_obs_sources(element, model_a, model_b),key=f'compare_obs_{element}',format_func=observation_source_label)
+obs = mask_control(ui.sidebar, obs, element)
 prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element)
 percentile_a=(a_col.selectbox('Model A point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_a_{element}') if prob_a else None)
 percentile_b=(b_col.selectbox('Model B point percentile',PERCENTILES,index=PERCENTILES.index('50'),key=f'compare_pct_b_{element}') if prob_b else None)
@@ -216,6 +218,8 @@ prob_a,prob_b=is_probabilistic(model_a,element),is_probabilistic(model_b,element
 label_a='A: '+model_label(model_a)+(f' p{saved["percentile_a"]}' if prob_a else '')
 label_b='B: '+model_label(model_b)+(f' p{saved["percentile_b"]}' if prob_b else '')
 for message in result['warnings']:
+    if (summary := mask_summary(message)):
+        st.caption(summary)
     if (qc_summary := aprfc_qc_summary(message)):
         st.caption(qc_summary)
     downloads.issue(message)
@@ -234,6 +238,9 @@ else:
     st.caption(f'B offset {saved["offset"]:+g} h, reference tolerance ±{saved["ref_tolerance"]:g} h.')
 if get_pairing_method(element) == 'date':
     st.caption('Daily references match the window start date.')
+elif saved['obs'] == MASK_SOURCE:
+    st.caption(MASK_CAPTION)
+    st.caption(f'Observation tolerance {saved["obs_minutes"]} min.')
 elif saved['obs'] == 'aprfc':
     st.caption(aprfc_match_caption(saved['element']))
 elif saved['obs'] == 'urma':

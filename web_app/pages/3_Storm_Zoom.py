@@ -1,3 +1,4 @@
+from aprfc_mask import MASK_SOURCE, MASK_CAPTION, mask_control, mask_summary
 from aprfc_observations import aprfc_match_caption, aprfc_qc_summary, observation_source_label
 from chart_downloads import figure_png, render_chart
 from data_downloads import DataDownloads
@@ -88,6 +89,7 @@ if compare_enabled:
         reference_hours=ui.sidebar.number_input('Reference-time tolerance (hours)',min_value=0.,value=1.,step=.25,key='storm_reference_hours')
         st.sidebar.caption('B initialization = A initialization + offset. A negative offset uses an earlier B run. One nearest available B run is selected within tolerance. Scores use shared targets and the same matched observation.')
 obs = ui.sidebar.selectbox('Verification Source', get_available_obs_sources(element, model, model_b), format_func=observation_source_label)
+obs = mask_control(ui.sidebar, obs, element)
 refs_root=refs_root_control(ui.sidebar,archive_root,'refs' in [model,model_b])
 if model in REFS_MEMBERS or model_b in REFS_MEMBERS:
     st.caption(MEMBER_TIMING_CAPTION)
@@ -278,6 +280,8 @@ if daily:cfg['units']='°F'
 spread_units='percentage points' if saved['element'] in ['rh','minrh'] else cfg['units']
 probabilistic=is_probabilistic(saved['model'],saved['element'])
 for message in result['warnings']:
+    if (summary := mask_summary(message)):
+        st.caption(summary)
     if (qc_summary := aprfc_qc_summary(message)):
         st.caption(qc_summary)
     downloads.issue(message)
@@ -311,6 +315,9 @@ if comparing:
             file_name=f'storm_comparison_{saved["model"]}_{saved["model_b"]}_{saved["element"]}.csv',mime='text/csv')
 if daily:
     matching_label = 'matched by window start date'
+elif saved['obs'] == MASK_SOURCE:
+    matching_label = f'OBS tolerance ±{saved["minutes"]} min, APRFC QC coverage required'
+    st.caption(MASK_CAPTION)
 elif saved['obs'] == 'aprfc':
     matching_label = f"matched to eligible APRFC QC gauges on exact {cfg['accum_hours']}-hour UTC windows"
 elif saved['obs'] == 'urma':

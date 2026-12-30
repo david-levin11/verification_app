@@ -1,4 +1,5 @@
 """Match forecast references first, then attach one shared observation per case."""
+from aprfc_mask import MASK_COLUMNS, MASK_SOURCE
 from aprfc_observations import APRFC_PROVENANCE_COLUMNS
 import numpy as np
 import pandas as pd
@@ -170,6 +171,8 @@ def attach_shared_observations(matched, observations, model_a, element,
                 'obs_time_offset_minutes','obs_window_start','obs_window_end','pair_date','obs_station_id']
     if obs_source == 'aprfc':
         obs_cols.extend(APRFC_PROVENANCE_COLUMNS)
+    elif obs_source == MASK_SOURCE:
+        obs_cols.extend(MASK_COLUMNS)
     if element=='minrh':
         obs_cols.extend(c for c in ['coverage_ok','n_obs','max_gap_minutes','rh_sensor'] if c in paired)
     if element in {'maxt', 'mint'}:

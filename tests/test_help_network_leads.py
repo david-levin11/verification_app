@@ -46,6 +46,16 @@ def test_network_catalog_and_metadata_names(monkeypatch):
 
 
 def test_all_page_help_and_bidirectional_shared_lead_range(tmp_path, monkeypatch):
+    def check_walkthrough(image_count):
+        assert not app.exception, [e.value for e in app.exception]
+        help_panel = next(e for e in app.expander if e.label == 'Help: using this page')
+        assert any(e.value == '**Worked walkthrough**' for e in help_panel.markdown)
+        images = help_panel.get('imgs')
+        assert len(images) == image_count
+        for element in images:
+            assert element.proto.imgs[0].caption.startswith('Synthetic example.')
+        return help_panel
+
     monkeypatch.delenv('SYNOPTIC_TOKEN', raising=False)
     metadata = tmp_path / 'stations.csv'
     pd.DataFrame({'station_id': ['A', 'B', 'C'], 'latitude': [58., 59., 60.],
@@ -54,9 +64,11 @@ def test_all_page_help_and_bidirectional_shared_lead_range(tmp_path, monkeypatch
     app = AppTest.from_file(str(ROOT / 'app.py'), default_timeout=30)
     app.secrets['local'] = {'archive_root': str(tmp_path), 'metadata_path': str(metadata)}
     app.run()
-    assert any(e.label == 'Help: using this page' for e in app.expander)
+    home_help = check_walkthrough(2)
+    assert [tab.label for tab in home_help.tabs] == [
+        'Case-specific verification', 'Bulk verification', 'Practice and share']
     app.switch_page('pages/1_Map_Explorer.py').run()
-    assert not app.exception
+    check_walkthrough(1)
     assert app.multiselect(key='map_networks').options == [
         '25 — Snow Telemetry', '332 — Marine Exchange Alaska (MXAK)', '8888 — Name unavailable']
     app.multiselect(key='map_networks').set_value(['332']).run()
@@ -69,8 +81,7 @@ def test_all_page_help_and_bidirectional_shared_lead_range(tmp_path, monkeypatch
                       ('3_Storm_Zoom', 'storm'),
                       ('6_Snowfall_Verification', 'snowfall')]:
         app.switch_page(f'pages/{file}.py').run()
-        assert not app.exception, [e.value for e in app.exception]
-        assert any(e.label == 'Help: using this page' for e in app.expander)
+        check_walkthrough(1)
         assert app.selectbox(key=f'{key}_forecast_projection_start').value == 'Day 2'
         assert app.selectbox(key=f'{key}_forecast_projection_end').value == 'Day 3'
         assert app.session_state[SHARED_KEY].include_lower is False

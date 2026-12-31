@@ -1,6 +1,8 @@
 """Plain-language, page-specific guidance; no archive reads or state changes."""
 import streamlit as st
 
+from help_walkthrough import render_walkthrough
+
 ETS_HELP = (
     "**Equitable Threat Score (ETS):** How well did the forecast place the event at the correct "
     "station and time, after discounting hits that could happen by chance? It combines hits, misses "
@@ -202,6 +204,7 @@ def render_page_help(page, ui=st):
     with ui.expander('Help: using this page', expanded=False):
         ui.markdown(title)
         ui.markdown(body)
+        render_walkthrough(page, ui)
         ui.markdown(COMMON_SAMPLE)
         if page in {'map', 'aggregate', 'storm', 'compare', 'scorecard'}:
             ui.markdown(

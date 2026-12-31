@@ -6,24 +6,74 @@ from help_walkthrough import render_walkthrough
 ETS_HELP = (
     "**Equitable Threat Score (ETS):** How well did the forecast place the event at the correct "
     "station and time, after discounting hits that could happen by chance? It combines hits, misses "
-    "and false alarms, adjusting for the event frequency. **1 is perfect; 0 is chance-level; negative "
-    "values are worse than chance** (the theoretical minimum is −1/3). Higher is better. "
+    "and false alarms, adjusting for the event frequency. **1 is perfect, 0 means hits matched "
+    "the chance expectation, and negative values mean fewer hits than expected by chance.** "
+    "The theoretical minimum is −1/3. "
     "ETS is useful for comparing threshold-event detection on the same cases, but rare events or "
     "small samples can give unstable scores. It does not tell you how far off the rainfall amount "
     "was or distinguish a near miss from a distant miss."
 )
 FSS_HELP = (
     "**Fractions Skill Score (FSS):** Did the forecast put roughly the right proportion of "
-    "stations meeting the selected threshold in the same neighborhood? For example, if 3 of 5 nearby stations reach the threshold "
-    "in both the forecast and observations, their neighborhood fractions match even if different "
-    "stations met the threshold. **1 is perfect fraction agreement; 0 is no fraction overlap**. Higher is "
-    "better, but there is no universal pass/fail value. This app pools matched station neighborhoods "
-    "for the same forecast run and valid time, including only centers with at least two matched "
-    "stations within the selected radius. Larger radii are more forgiving of displacement and may "
-    "hide local errors. This is a station-based approximation, not an area-weighted gridded FSS. "
-    "Uneven station spacing, missing observations, thresholds and radius affect the result. "
-    "If neither forecast nor observation contains an event in eligible neighborhoods, FSS is undefined."
+    "stations meeting the selected threshold in the same neighborhood? **1 is perfect fraction "
+    "agreement. At 0, no eligible neighborhood has both a positive forecast fraction and a positive "
+    "observed fraction.** The app's station-based FSS gives each eligible neighborhood one contribution. "
+    "A neighborhood consists of the center station and nearby matched stations for the same run "
+    "and valid time, with at least two stations total. A larger radius can forgive larger placement "
+    "errors and change which neighborhoods qualify. If neither forecast nor observation contains "
+    "an event in eligible neighborhoods, FSS is undefined."
 )
+
+ETS_EXAMPLE = """**Worked example · ETS at a 1-inch threshold**
+
+Four stations have matched 24-hour totals. A and B observe at least 1 inch. The model forecasts
+at least 1 inch at C and D. That gives **0 hits, 2 misses, and 2 false alarms**.
+
+Expected hits by chance = (forecast events × observed events) / all pairs = (2 × 2) / 4 = 1.
+
+ETS = (hits − expected hits) / (hits + misses + false alarms − expected hits)
+= (0 − 1) / (0 + 2 + 2 − 1) = **−1/3**.
+
+Correct negatives count toward all pairs when estimating chance hits. If the ETS denominator
+is zero, the score is undefined."""
+
+FSS_EXAMPLE = """**Worked example · FSS at a 1-inch threshold**
+
+If A, B, C, and D from the ETS example are in the same neighborhood, the forecast fraction
+and observed fraction are both 2/4. That neighborhood adds zero error to FSS even though
+the model missed both stations that reached the threshold. Other overlapping neighborhoods
+may reveal the placement error if they contain different subsets of stations.
+
+In a second example, each neighborhood contains four matched stations.
+
+| Neighborhood | Observed fraction reaching 1 inch | Forecast fraction reaching 1 inch |
+| --- | --- | --- |
+| A | 3/4 | 2/4 |
+| B | 1/4 | 2/4 |
+
+FSS is 1 minus the sum of squared fraction differences divided by the sum of squared
+forecast and observed fractions. The squared differences sum to 0.125, and the squared
+fractions sum to 1.125. FSS = 1 − 0.125 / 1.125 ≈ **0.89**. The forecast underestimates
+coverage in A and overestimates it in B."""
+
+SKILL_INTERPRETATION = """**Read ETS and FSS together**
+
+| Pattern | Interpretation |
+| --- | --- |
+| Both high | The forecast generally got the stations and times right and captured neighborhood coverage at the selected radius. |
+| High FSS, low ETS | The forecast can get the neighborhood fractions right while missing individual sites. The four-station example shows how. |
+| Low FSS, high ETS | Check whether FSS is scoring a different sample. Strong performance at isolated sites can raise ETS while missed events in a cluster lower FSS. |
+
+For example, suppose isolated sites contribute 20 hits and 20 correct negatives. The only eligible
+neighborhoods contain two nearby gauges that both reach the threshold and are both missed.
+ETS across all 42 pairs is about **0.83**, while FSS is **0** for the eligible neighborhoods.
+
+In Alaska, a radius can group coastal, valley, and mountain sites with different precipitation
+regimes. Dense clusters can contribute many overlapping neighborhoods, while isolated stations
+may contribute only to ETS. Read FSS as agreement among the reporting sites at the chosen radius.
+Use the same threshold and verification period, check the ETS pair and FSS neighborhood counts,
+and review station coverage before interpreting a gap between scores. If the sample is unclear,
+rerun for a focused station group and see whether the comparison holds."""
 
 POINT_GUIDE = """
 | Metric | How to read it | Strength / caution |
@@ -199,6 +249,13 @@ complete accumulation windows whenever possible.""",
 }
 
 
+def render_skill_examples(ui, *, include_fss):
+    ui.markdown(ETS_EXAMPLE)
+    if include_fss:
+        ui.markdown(FSS_EXAMPLE)
+        ui.markdown(SKILL_INTERPRETATION)
+
+
 def render_page_help(page, ui=st):
     title, body, guide = HELP[page]
     with ui.expander('Help: using this page', expanded=False):
@@ -221,5 +278,7 @@ def render_page_help(page, ui=st):
             ui.markdown(ETS_HELP)
         if guide == 'all':
             ui.markdown(FSS_HELP)
+        if page in {'map', 'aggregate', 'compare', 'storm', 'scorecard'}:
+            render_skill_examples(ui, include_fss=guide == 'all')
         if guide in {'all', 'prob'}:
             ui.markdown(PROB_GUIDE)

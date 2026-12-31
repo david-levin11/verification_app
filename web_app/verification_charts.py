@@ -10,7 +10,7 @@ from chart_downloads import format_count_axis, render_chart
 from comparison import METRIC_LABELS, POINT_METRICS, PROB_METRICS, grouped_scores, summary_for
 from config import get_element_config
 from precipitation_skill import threshold_skill
-from page_help import ETS_HELP, FSS_HELP
+from page_help import ETS_HELP, FSS_HELP, render_skill_examples
 
 
 def score_groups(cases, source, coordinate, element, threshold, operator, metric,
@@ -164,4 +164,6 @@ def render_precipitation_skill(cases, element, operator, labels, metadata, ui, d
     render_chart(fig, 'Precipitation skill by threshold')
     st.markdown(ETS_HELP)
     st.markdown(FSS_HELP)
+    with st.expander('How ETS and FSS work', expanded=False):
+        render_skill_examples(st, include_fss=True)
     downloads.add(table.assign(forecast=table.forecast.map(labels)), name='Precipitation skill by threshold')

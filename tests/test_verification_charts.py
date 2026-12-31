@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from pytest import approx
@@ -10,7 +11,7 @@ ROOT = Path(__file__).parents[1] / 'web_app'
 sys.path.insert(0, str(ROOT))
 
 from precipitation_skill import threshold_skill
-from verification_charts import score_groups
+from verification_charts import plot_time_scores, score_groups
 from page_help import ETS_HELP, FSS_HELP
 
 
@@ -70,7 +71,39 @@ def test_precip_skill_uses_shared_spatial_neighborhoods_and_point_ets():
     assert partial.fss.iloc[0] == approx(0.8)
 
 
-def test_three_pages_offer_precip_skill_and_time_chart_downloads(tmp_path):
+def test_probability_count_panel_uses_valid_probability_pairs_and_keeps_empty_hours():
+    table = pd.DataFrame({
+        'valid_hour_utc': [0, 2], 'a': [.1, .2], 'b': [.2, .3],
+        'n': [120, 25], 'n_prob': [30, 5],
+    })
+    fig = plot_time_scores(table, 'valid_hour_utc', 'UTC', 'Scores by UTC valid hour',
+                           'brier_score', 'Brier score', {'a': 'A', 'b': 'B'})
+    try:
+        score, counts = fig.axes
+        assert counts.get_ylabel() == 'Probability pairs'
+        assert [bar.get_height() for bar in counts.patches[:3]] == [30, 0, 5]
+        assert np.isnan(score.lines[0].get_ydata()[1])
+        assert counts.get_shared_x_axes().joined(score, counts)
+    finally:
+        plt.close(fig)
+
+
+def test_three_pages_offer_precip_skill_and_time_chart_downloads(tmp_path, monkeypatch):
+    import verification_charts
+
+    rendered = {}
+    render_chart = verification_charts.render_chart
+
+    def capture_counts(fig, name):
+        if name == 'Precipitation skill by threshold':
+            rendered[name] = [ax.get_title().splitlines()[-1] for ax in fig.axes]
+        elif name == 'Scores by UTC valid hour':
+            rendered[name] = sum(bar.get_height() for bar in fig.axes[1].patches)
+        else:
+            rendered[name] = fig.axes[1].lines[0].get_ydata().sum()
+        return render_chart(fig, name)
+
+    monkeypatch.setattr(verification_charts, 'render_chart', capture_counts)
     stations = ['PAJN', 'PAGS']
     times = pd.to_datetime(['2026-06-02 06:00', '2026-06-02 12:00'])
     rows = pd.DataFrame({
@@ -98,6 +131,7 @@ def test_three_pages_offer_precip_skill_and_time_chart_downloads(tmp_path):
         ('4_Model_Comparison', 'compare', 'Run Model Comparison'),
     ]
     for page, key, run_label in pages:
+        rendered.clear()
         app.switch_page(f'pages/{page}.py').run()
         if key == 'compare':
             app.selectbox(key='compare_model_b').set_value('nbmqmd').run()
@@ -116,6 +150,10 @@ def test_three_pages_offer_precip_skill_and_time_chart_downloads(tmp_path):
         for chart in ('Scores by forecast lead', 'Scores by UTC valid hour', 'Precipitation skill by threshold'):
             assert f'Download {chart} (PNG)' in labels, (key, labels)
             assert f'Download {chart} (CSV)' in labels, (key, labels)
+        assert rendered == {
+            'Scores by forecast lead': 4, 'Scores by UTC valid hour': 4,
+            'Precipitation skill by threshold': ['4 matched pairs', '4 eligible neighborhoods'],
+        }
         assert not any('FSS needs at least two' in info.value for info in app.info)
         # Help is useful before running, but the explanations must also be
         # visible alongside the precipitation skill graphics.

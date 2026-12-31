@@ -2,11 +2,10 @@
 
 from aprfc_mask import MASK_SOURCES, mask_caption, mask_columns, mask_summary
 import matplotlib.pyplot as plt
-from matplotlib.ticker import MaxNLocator
 import pandas as pd
 import streamlit as st
 
-from chart_downloads import render_chart
+from chart_downloads import format_count_axis, render_chart
 from time_controls import archive_time_label
 from color_scales import scale_units
 from comparison import METRIC_LABELS, POINT_METRICS, PROB_METRICS
@@ -45,10 +44,9 @@ def plot_lead_scores(table, metric, title, units):
     ax.set(title=title, ylabel=METRIC_LABELS[metric] + (f' ({units})' if units != 'unitless' else ''))
     probability_metric = metric in PROB_METRICS
     counts.plot(hours, table['n_prob' if probability_metric else 'n'], 'o-', color='#687c8c')
-    counts.set(xlabel='Forecast lead (hours)', ylabel='Pairs', ylim=(0, None))
-    counts.yaxis.set_major_locator(MaxNLocator(nbins=3, integer=True))
-    for axis in (ax, counts):
-        axis.grid(alpha=.25)
+    format_count_axis(counts, 'Probability pairs' if probability_metric else 'Pairs')
+    counts.set_xlabel('Forecast lead (hours)')
+    ax.grid(alpha=.25)
     counts.invert_xaxis()
     return fig
 

@@ -269,10 +269,15 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
 
     monkeypatch.setattr(station_map, '_station_map', capture_map)
     monkeypatch.setattr(storm_visuals, 'map_colorbar', capture_legend)
-    spread_panels = []
+    spread_panels, trend_counts = [], []
     render_chart = chart_downloads.render_chart
 
     def capture_spread(fig, name):
+        if name == 'snowfall-forecast-trends':
+            score, counts = fig.axes
+            assert counts.get_ylabel() == 'Reports'
+            assert counts.get_shared_x_axes().joined(score, counts)
+            trend_counts[:] = [line.get_ydata().tolist() for line in counts.lines]
         if name == 'snowfall-spread-by-lead':
             spread_panels[:] = [(ax.get_title(loc='left'), [line.get_label() for line in ax.lines])
                                 for ax in fig.axes]
@@ -313,6 +318,7 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
     assert any(item.value == 'Forecast trends' for item in app.subheader)
     scores = next(item.value for item in app.dataframe if 'bias_in' in item.value.columns)
     assert scores.bias_in.tolist() == [5, 1]
+    assert trend_counts == [[1], [1]]
     assert scores.observed_start_utc.iloc[0] == pd.Timestamp('2026-11-18 17:30')
     assert scores.observed_end_utc.iloc[0] == end
     spread = next(item.value for item in app.dataframe if 'spread_position' in item.value.columns)

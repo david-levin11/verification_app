@@ -245,6 +245,7 @@ def test_sector_error_rose_renders_a_full_circle_with_opposite_pairs():
     fig = sector_error_rose(counts)
     try:
         ax = fig.axes[0]
+        assert ax.get_title() == '10,022 direction pairs'
         fig.canvas.draw()
         np.testing.assert_allclose(ax.get_xlim(), [0, 2 * np.pi])
         np.testing.assert_allclose(ax.get_xticks(), np.arange(8) * np.pi / 4)

@@ -3,6 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 import matplotlib.patches as patches
+from matplotlib.ticker import MaxNLocator
 from probability import probability_cases, reliability_table
 from refs_members import model_label
 from config import get_percentile_columns, get_element_config, is_probabilistic
@@ -200,7 +201,8 @@ def plot_confusion_matrix(
             conf_matrix_pct.columns = [category_labels.get(i, str(i)) for i in conf_matrix_pct.columns]
     
     # Labels and layout
-    plt.title(f"{criteria} {model_label(model)} {varname} Forecast Accuracy at {station_id.upper()} From {start_date} to {end_date}")
+    plt.title(f"{criteria} {model_label(model)} {varname} Forecast Accuracy at {station_id.upper()} "
+              f"From {start_date} to {end_date}\n{total:,} categorized pairs")
     plt.xlabel(f"{model_label(model)} {forecast_projection} Forecasts")
     plt.ylabel(f"{obs.upper()}")
     plt.xticks(rotation=45)
@@ -427,7 +429,7 @@ def plot_threshold_reliability(
     ax1.set_ylabel("Observed relative frequency")
     ax1.set_title(
         f"{model_label(model)} Reliability: {element} {threshold_operator} {threshold}\n"
-        f"{station_id} from {start_date} to {end_date}"
+        f"{station_id} from {start_date} to {end_date} · {len(cases):,} probability pairs"
     )
     ax1.grid(True, linestyle=":", alpha=0.7)
 
@@ -442,7 +444,8 @@ def plot_threshold_reliability(
         label="Forecast count",
     )
 
-    ax2.set_ylabel("Number of forecasts")
+    ax2.set_ylabel("Probability pairs")
+    ax2.yaxis.set_major_locator(MaxNLocator(integer=True))
 
     lines_1, labels_1 = ax1.get_legend_handles_labels()
     lines_2, labels_2 = ax2.get_legend_handles_labels()
@@ -560,7 +563,7 @@ def plot_quantile_rank_histogram(
     ax.set_xlabel("Forecast percentile interval")
     ax.set_title(
         f"{model_label(model)} Quantile Rank Histogram: {element}\n"
-        f"{station_id} from {start_date} to {end_date}"
+        f"{station_id} from {start_date} to {end_date} · {total:,} pairs with complete percentiles"
     )
     ax.set_xticks(x)
     ax.set_xticklabels(labels, rotation=45, ha="right")

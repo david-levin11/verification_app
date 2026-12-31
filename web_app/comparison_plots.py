@@ -2,27 +2,40 @@
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-from comparison import model_view, METRIC_LABELS
+from chart_downloads import format_count_axis
+from comparison import model_view, METRIC_LABELS, PROB_METRICS
 from probability import probability_cases, reliability_table
 
 
-def plot_group_scores(table, group, metric, label_a, label_b, xlabel):
+def plot_group_scores(table, group, metric, label_a, label_b, xlabel, *, metric_label=None):
     # Retain groups with undefined scores so missing denominators are visible,
     # and one model's undefined FAR does not hide the other model's valid score.
     data=table[table.metric.eq(metric)]
-    fig,ax=plt.subplots(figsize=(10,4))
+    metric_label = metric_label or METRIC_LABELS.get(metric, metric)
+    if data.empty:
+        fig, ax = plt.subplots(figsize=(10, 4), layout='constrained')
+        ax.set(xlabel=xlabel, ylabel=metric_label)
+        ax.text(.5, .5, 'No matched cases', transform=ax.transAxes, ha='center')
+        return fig
+    fig, (ax, counts) = plt.subplots(2, 1, figsize=(10, 4.8), sharex=True,
+                                     height_ratios=[3, 1], layout='constrained')
     positions=np.arange(len(data))
     ax.plot(positions,data.a,'o-',label=label_a,color='#2166ac')
     ax.plot(positions,data.b,'s-',label=label_b,color='#b35806')
-    ax.set_xticks(positions, [str(v) for v in data[group]])
+    counts.set_xticks(positions, [str(v) for v in data[group]])
     if len(data) > 5:
-        plt.setp(ax.get_xticklabels(), rotation=35, ha='right')
+        plt.setp(counts.get_xticklabels(), rotation=35, ha='right')
     for position, (_, row) in zip(positions, data.iterrows()):
         if pd.isna(row.a) and pd.isna(row.b):
             ax.text(position, .03, 'N/A', transform=ax.get_xaxis_transform(),
                     ha='center', va='bottom', fontsize=8, color='#666666')
-    ax.set_ylabel(METRIC_LABELS.get(metric,metric));ax.set_xlabel(xlabel)
-    ax.grid(alpha=.25);ax.legend();fig.tight_layout()
+    ax.set_ylabel(metric_label)
+    ax.grid(alpha=.25)
+    ax.legend()
+    probability_metric = metric in PROB_METRICS
+    counts.bar(positions, data['n_prob' if probability_metric else 'n'], color='#687c8c', width=.55)
+    format_count_axis(counts, 'Probability pairs' if probability_metric else 'Pairs')
+    counts.set_xlabel(xlabel)
     return fig
 
 
@@ -43,7 +56,8 @@ def plot_probability_comparison(cases, element, threshold, operator, label_a, la
     ax.set(xlim=(0,1),ylim=(0,1),xlabel='Forecast probability',ylabel='Observed event frequency',
            title=f'{element} {operator} {threshold}')
     ax.legend();ax.grid(alpha=.25)
-    counts.set(xlim=(0,1),xlabel='Forecast probability bin',ylabel='Cases');counts.grid(alpha=.25)
+    counts.set(xlim=(0,1),xlabel='Forecast probability bin')
+    format_count_axis(counts, 'Probability pairs')
     fig.tight_layout();return fig
 
 

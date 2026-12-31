@@ -4,6 +4,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from matplotlib.patches import Patch
+from chart_downloads import format_count_axis
 from comparison import prepare_forecasts, comparison_cases
 from refs_members import model_label
 from config import get_element_config, get_percentile_columns, is_probabilistic
@@ -82,10 +83,13 @@ def plot_comparison_evolution(summary, label_a, label_b, units):
     axes[0].axhline(0, color='#666666', linewidth=.7)
     axes[0].set_ylabel(f'Bias ({units})'); axes[1].set_ylabel(f'MAE ({units})')
     axes[2].plot(summary.target_time, summary.n, 'o-', color='#444444', label='Shared matched stations')
-    axes[2].set_ylabel('Stations'); axes[2].set_xlabel('Shared verification target (UTC)')
+    format_count_axis(axes[2], 'Stations')
+    axes[2].set_xlabel('Shared verification target (UTC)')
     axes[2].xaxis.set_major_formatter(mdates.DateFormatter('%m-%d\n%H:%M'))
     for ax in axes:
-        ax.grid(alpha=.25); ax.legend(fontsize=8)
+        ax.legend(fontsize=8)
+    for ax in axes[:2]:
+        ax.grid(alpha=.25)
     fig.tight_layout()
     return fig
 

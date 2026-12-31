@@ -4,6 +4,7 @@ import json
 import pandas as pd
 import matplotlib.pyplot as plt
 import streamlit as st
+from chart_downloads import format_count_axis
 from page_controls import set_page_value
 from comparison_plots import station_map_view
 from station_map import _station_map
@@ -154,9 +155,12 @@ def plot_evolution(summary, intervals, units, date_based=False):
         axes[0].plot(x,summary.rmse,'o-',label='RMSE')
         axes[0].set_ylabel(f'Error ({units})')
     axes[-1].plot(x,summary.matched_stations,'o--',label='Matched stations')
-    axes[-1].set_ylabel('Stations');axes[-1].set_xlabel('Forecast date used for verification' if date_based else 'Forecast projection (hours from initialization)')
+    format_count_axis(axes[-1], 'Stations')
+    axes[-1].set_xlabel('Forecast date used for verification' if date_based else 'Forecast projection (hours from initialization)')
     for ax in axes:
-        ax.grid(alpha=.25);ax.legend()
+        ax.legend()
+    for ax in axes[:-1]:
+        ax.grid(alpha=.25)
     if date_based:fig.autofmt_xdate()
     fig.tight_layout()
     return fig

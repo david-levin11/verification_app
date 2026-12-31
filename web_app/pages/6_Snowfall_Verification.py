@@ -12,7 +12,7 @@ import pandas as pd
 import streamlit as st
 
 from archive_paths import configured_paths
-from chart_downloads import figure_png, render_chart
+from chart_downloads import figure_png, format_count_axis, render_chart
 from color_scales import color_mapping, render_colorbar, scale_controls, clipping_caption
 from page_controls import PageControls
 from forecast_lead_controls import shared_lead_controls, lead_mask
@@ -306,15 +306,19 @@ for data in (scored, scores):
     data['sample'] = sample
 metric_labels = {'bias_in': 'Bias', 'mae_in': 'MAE', 'rmse_in': 'RMSE'}
 metric = st.selectbox('Trend statistic', list(metric_labels), index=1, format_func=metric_labels.__getitem__)
-fig, ax = plt.subplots(figsize=(10, 4), layout='constrained')
+fig, (ax, counts) = plt.subplots(2, 1, sharex=True, height_ratios=[3, 1],
+                                 figsize=(10, 5), layout='constrained')
 for product, run in scores.groupby('product', sort=False):
     run = run.sort_values('actual_lead_hours')
-    ax.plot(run.actual_lead_hours, run[metric], marker='o', label=product)
+    line, = ax.plot(run.actual_lead_hours, run[metric], marker='o', label=product)
+    counts.plot(run.actual_lead_hours, run.reports, 'o-', color=line.get_color(), markersize=3)
 if metric == 'bias_in':
     ax.axhline(0, color='0.4', linewidth=1)
-ax.set(xlabel='Forecast projection at accumulation end (hours)', ylabel=f'{metric_labels[metric]} (in)')
+ax.set_ylabel(f'{metric_labels[metric]} (in)')
 ax.grid(alpha=0.25)
 ax.legend()
+format_count_axis(counts, 'Reports')
+counts.set_xlabel('Forecast projection at accumulation end (hours)')
 figure_note = f'{event_start:%Y-%m-%d %H:%M} to {event_end:%Y-%m-%d %H:%M} UTC · {duration} h forecasts'
 if derived:
     figure_note += '\n' + ALL_SNOW + ' for QPF-derived snowfall'

@@ -170,7 +170,7 @@ def plot_scorecard(table, metrics, title, count_column, subtitle):
     ax.xaxis.tick_top()
     row_labels = []
     for row in table.itertuples(index=False):
-        label = f'{row.forecast}  ·  {getattr(row, count_column):,}'
+        label = f'{row.forecast}  ·  {getattr(row, count_column):,} pairs'
         if hasattr(row, 'minimum_lead') and pd.notna(row.minimum_lead):
             low, high = row.minimum_lead, row.maximum_lead
             lead_label = f'{low:g} h' if low == high else f'{low:g}–{high:g} h'

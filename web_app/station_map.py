@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import streamlit as st
 import streamlit.components.v1 as components
+from comparison import PROB_METRICS
 from station_selection import selected_station_ids, set_map_station_ids
 
 _station_map_component = components.declare_component(
@@ -47,7 +48,7 @@ def station_metric_map(data, selected_metric, *, colorbar_png=None):
 def comparison_station_map(data, view, metric, label_a, label_b, key, *, colorbar_png=None):
     """Render comparison markers in a map with an independent camera."""
     fields = ['station_id', 'latitude', 'map_longitude', 'color', 'point_radius',
-              'a', 'b', 'n', 'advantage', 'mnet_id', 'elevation_ft']
+              'a', 'b', 'n', 'n_prob', 'advantage', 'mnet_id', 'elevation_ft']
     records = json.loads(data[[field for field in fields if field in data]]
                          .rename(columns={'map_longitude': 'longitude', 'color': 'fill_color'})
                          .to_json(orient='records'))
@@ -60,6 +61,8 @@ def comparison_station_map(data, view, metric, label_a, label_b, key, *, colorba
         for label, field in [(label_a, 'a'), (label_b, 'b'), ('Advantage for A', 'advantage')]:
             lines.append(f"{label}: {record[field]:.3g}" if record[field] is not None else f"{label}: —")
         lines.append(f"Cases: {record['n']:,}")
+        if metric in PROB_METRICS and record.get('n_prob') is not None:
+            lines.append(f"Probability pairs: {record['n_prob']:,}")
         record['tooltip_lines'] = lines
     camera_key = f'{key}_{view.latitude:.5f}_{view.longitude:.5f}_{view.zoom:.3f}'
     _station_map(records=records, metric=metric, selected_ids=[],

@@ -1,8 +1,14 @@
 """Shared station metadata controls and sortable station context."""
 import math
+import os
 from pathlib import Path
 import numpy as np
 import pandas as pd
+
+if __package__:
+    from .synoptic_networks import network_names, fetch_network_catalog, enrich_network_names
+else:
+    from synoptic_networks import network_names, fetch_network_catalog, enrich_network_names
 
 
 def read_station_metadata(path):
@@ -21,7 +27,7 @@ def normalize_station_metadata(frame):
         result['station_id'] = result.station_id.astype('string').str.strip()
     if 'mnet_id' in result:
         result['mnet_id'] = (result.mnet_id.astype('string').str.strip()
-                             .str.replace(r'^(\d+)\.0$', r'\1', regex=True))
+                             .str.replace(r'^(\d+)\.0+$', r'\1', regex=True))
         result['mnet_id'] = result.mnet_id.replace('', pd.NA)
     if 'elevation_ft' in result:
         result['elevation_ft'] = pd.to_numeric(result.elevation_ft, errors='coerce').replace(
@@ -90,6 +96,14 @@ def filter_station_metadata(frame, networks=None, minimum=None, maximum=None,
     return result
 
 
+def _network_catalog_for_ui():
+    import streamlit as st
+    token = os.getenv('SYNOPTIC_TOKEN')
+    if not token:
+        return {}
+    return st.cache_data(ttl=24*3600, show_spinner=False)(fetch_network_catalog)(token)
+
+
 def network_elevation_controls(frame, ui, prefix):
     """No active filters means every station is retained, including unknowns."""
     frame = normalize_station_metadata(frame)
@@ -97,8 +111,16 @@ def network_elevation_controls(frame, ui, prefix):
     if 'mnet_id' in frame:
         options = sorted(frame.mnet_id.dropna().unique().tolist(),
                          key=lambda value: (not value.isdigit(), int(value) if value.isdigit() else value))
-        networks = ui.multiselect('Synoptic Network ID', options, key=f'{prefix}_networks',
-                                  help='Leave empty to include all networks, including stations with no network ID.')
+        # A token is optional; use the official API once per day if present.
+        # Otherwise metadata and the bundled known IDs remain usable offline.
+        names = network_names(frame)
+        if options and ('network_name' not in frame or frame.network_name.isna().any()
+                        or any(network not in names for network in options)):
+            names = network_names(frame, _network_catalog_for_ui())
+        frame = enrich_network_names(frame, names)
+        networks = ui.multiselect('Synoptic Network', options, key=f'{prefix}_networks',
+                                  format_func=lambda network: f'{network} — {names[network]}' if network in names else f'{network} — Name unavailable',
+                                  help='Filter by network ID or name. Leave empty to include all networks, including stations with no network ID.')
     minimum = maximum = None
     unknown = False
     if 'elevation_ft' in frame:
@@ -120,11 +142,12 @@ def network_elevation_controls(frame, ui, prefix):
 
 def station_context_table(frame):
     """Keep numeric elevation for sorting in Streamlit tables."""
-    columns = ['station_id', 'name', 'mnet_id', 'elevation_ft', 'wfo_best', 'wfo_assignment_source', 'station_context']
+    frame = enrich_network_names(frame)
+    columns = ['station_id', 'name', 'mnet_id', 'network_name', 'elevation_ft', 'wfo_best', 'wfo_assignment_source', 'station_context']
     table = normalize_station_metadata(frame)[[c for c in columns if c in frame]].copy()
     if 'mnet_id' in table:
         numeric = pd.to_numeric(table.mnet_id, errors='coerce')
         if numeric.notna().sum() == table.mnet_id.notna().sum():
             table['mnet_id'] = numeric.astype('Int64')
     return table.rename(columns={
-        'mnet_id': 'Synoptic Network ID', 'elevation_ft': 'Elevation (ft)'})
+        'mnet_id': 'Synoptic Network ID', 'network_name': 'Synoptic Network Name', 'elevation_ft': 'Elevation (ft)'})

@@ -12,14 +12,16 @@ import pandas as pd
 import streamlit as st
 
 from archive_paths import configured_paths
-from chart_downloads import figure_png, render_chart
+from chart_downloads import figure_png, format_count_axis, render_chart
 from color_scales import color_mapping, render_colorbar, scale_controls, clipping_caption
 from page_controls import PageControls
+from forecast_lead_controls import shared_lead_controls, lead_mask
 from time_controls import hour_select, archive_time_label
 from comparison_plots import station_map_view
 from config import PERCENTILES
 from data_downloads import DataDownloads
 from feedback_form import show_feedback
+from page_help import render_page_help
 from snowfall_events import (ALL_SNOW, DURATIONS, INTERVAL_SUM, QUANTILES, RUN, describe_spread,
                              event_products, has_percentiles, load_event_forecasts, match_event_reports,
                              read_event, score_event_pairs)
@@ -122,6 +124,9 @@ def render_site_spread(pairs, products, event_start, event_end, duration, downlo
     downloads.add(history, 'Snowfall spread by lead')
 
 st.title('Snowfall Event Verification')
+render_page_help('snowfall')
+lead_selection = shared_lead_controls(PageControls('snowfall').sidebar, 'snowfall')
+st.sidebar.caption('For snowfall, the range applies to the complete accumulation’s actual ending lead, not its component forecasts.')
 show_feedback('Snowfall Event Verification')
 st.caption('Verify QC-reviewed snowfall totals in inches. All event and forecast times are UTC.')
 paths = configured_paths()
@@ -236,12 +241,19 @@ if valid.empty:
     st.warning('Select at least one usable snowfall report.')
     st.stop()
 
-params = (event_key, event_start, event_end, duration, tolerance, radius, tuple(chosen), ratio, percentile, tuple(excluded))
-if st.button('Run snowfall verification', type='primary', disabled=not chosen):
+params = (event_key, event_start, event_end, duration, tolerance, radius, tuple(chosen), ratio, percentile, tuple(excluded), lead_selection.bounds, lead_selection.include_lower)
+if st.button('Run snowfall verification', type='primary', disabled=not chosen or not lead_selection.valid):
     with st.spinner('Reading forecast windows and matching reports…'):
         forecasts, notes = load_event_forecasts(paths['archive_root'], paths['refs_root'],
                                                 {name: products[name] for name in chosen}, event_end,
                                                 duration, pd.Timedelta(minutes=tolerance), ratio, percentile)
+        if not forecasts.empty and lead_selection.bounds is not None:
+            complete_products = set(forecasts.product_source)
+            forecasts = forecasts.loc[lead_mask(forecasts.actual_lead_hours, lead_selection.bounds,
+                                                lead_selection.include_lower)].copy()
+            excluded_products = complete_products - set(forecasts.product_source)
+            for product in sorted(excluded_products):
+                notes.append(f'{product}: no complete snowfall forecasts fall within the selected forecast projection range.')
         matched, pairs = pd.DataFrame(), pd.DataFrame()
         if not forecasts.empty:
             try:
@@ -294,15 +306,19 @@ for data in (scored, scores):
     data['sample'] = sample
 metric_labels = {'bias_in': 'Bias', 'mae_in': 'MAE', 'rmse_in': 'RMSE'}
 metric = st.selectbox('Trend statistic', list(metric_labels), index=1, format_func=metric_labels.__getitem__)
-fig, ax = plt.subplots(figsize=(10, 4), layout='constrained')
+fig, (ax, counts) = plt.subplots(2, 1, sharex=True, height_ratios=[3, 1],
+                                 figsize=(10, 5), layout='constrained')
 for product, run in scores.groupby('product', sort=False):
     run = run.sort_values('actual_lead_hours')
-    ax.plot(run.actual_lead_hours, run[metric], marker='o', label=product)
+    line, = ax.plot(run.actual_lead_hours, run[metric], marker='o', label=product)
+    counts.plot(run.actual_lead_hours, run.reports, 'o-', color=line.get_color(), markersize=3)
 if metric == 'bias_in':
     ax.axhline(0, color='0.4', linewidth=1)
-ax.set(xlabel='Forecast projection at accumulation end (hours)', ylabel=f'{metric_labels[metric]} (in)')
+ax.set_ylabel(f'{metric_labels[metric]} (in)')
 ax.grid(alpha=0.25)
 ax.legend()
+format_count_axis(counts, 'Reports')
+counts.set_xlabel('Forecast projection at accumulation end (hours)')
 figure_note = f'{event_start:%Y-%m-%d %H:%M} to {event_end:%Y-%m-%d %H:%M} UTC · {duration} h forecasts'
 if derived:
     figure_note += '\n' + ALL_SNOW + ' for QPF-derived snowfall'

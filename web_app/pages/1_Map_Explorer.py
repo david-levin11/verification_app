@@ -5,6 +5,7 @@ downloads = DataDownloads('map')
 from archive_paths import configured_paths
 import streamlit as st
 from feedback_form import show_feedback
+from page_help import render_page_help, ETS_HELP
 import pandas as pd
 
 from sidebar_controls import shared_sidebar_controls
@@ -43,6 +44,7 @@ load_station_metadata = st.cache_data(read_station_metadata)
 
 
 st.title("Verification Overview")
+render_page_help('map')
 
 def show_coverage_diagnostics(candidate_stations,modeldf,obdf,merged,station_metrics):
     candidate=set(map(str,candidate_stations))
@@ -220,6 +222,7 @@ if st.button("Build Station Metric Map", type="primary", disabled=not controls["
                 station_list=candidate_stations,
                 forecast_hours=forecast_hours,
                 forecast_lead_range=controls["forecast_lead_range"],
+                include_lower_lead=controls["include_lower_lead"],
                 storm_init_time=None,
                 percentile_col_dict={},
                 percentile=percentile,
@@ -328,6 +331,7 @@ if st.button("Build Station Metric Map", type="primary", disabled=not controls["
                 "forecast_projection": forecast_projection,
                 "forecast_hours": forecast_hours,
                 "forecast_lead_range": controls["forecast_lead_range"],
+                "include_lower_lead": controls["include_lower_lead"],
                 "start_date": start_date,
                 "end_date": end_date,
                 "threshold": threshold,
@@ -363,6 +367,7 @@ if "station_metrics" in st.session_state:
             "forecast_projection": forecast_projection,
             "forecast_hours": forecast_hours,
             "forecast_lead_range": controls["forecast_lead_range"],
+                "include_lower_lead": controls["include_lower_lead"],
             "start_date": start_date,
             "end_date": end_date,
             "threshold": threshold,
@@ -394,6 +399,8 @@ if "station_metrics" in st.session_state:
         st.subheader('Station Metric Map')
         limits = None
         display_metrics=station_metrics
+        if selected_metric == 'ets':
+            st.markdown(ETS_HELP)
         if selected_metric in PROBABILITY_MAP_METRICS:
             st.caption(EXPLANATIONS[selected_metric])
             minimum=ui.number_input('Minimum probability cases per mapped station',min_value=1,value=1,step=1,

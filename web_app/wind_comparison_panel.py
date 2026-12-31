@@ -6,9 +6,7 @@ from chart_downloads import render_chart
 from station_map import comparison_station_map
 from wind_verification import (DIRECTION_LABELS, direction_exceedance,
                                grouped_direction_scores)
-from chart_downloads import render_chart
-from comparison_plots import station_difference_map
-from station_map import comparison_station_map
+from comparison_plots import plot_group_scores, station_difference_map
 
 
 def render_direction_comparison(result, ui, label_a, label_b, downloads):
@@ -46,7 +44,8 @@ def render_direction_comparison(result, ui, label_a, label_b, downloads):
         'difference': 'A − B', 'better': 'Better'}), hide_index=True, use_container_width=True, name='Direction scorecard')
     st.caption('Absolute angular error ranges from 0° to 180°. Exceedance is strictly greater than the chosen threshold; lower is better for all direction metrics. Percentage differences are percentage points. “Better” is descriptive, not a significance test.')
     curves = direction_exceedance(cases)
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4), layout='constrained')
+    fig.suptitle(f'{len(cases):,} shared direction pairs', fontsize=11)
     for side, label, color in [('a', label_a, '#2166ac'), ('b', label_b, '#b35806')]:
         axes[0].plot(curves.threshold, curves[side], label=label, color=color)
         axes[1].hist(cases[f'{side}_angular_error'], bins=np.arange(0, 181, 15),
@@ -57,7 +56,6 @@ def render_direction_comparison(result, ui, label_a, label_b, downloads):
     axes[1].set(xlim=(0, 180), xlabel='Absolute angular error (°)', ylabel='Cases (%)')
     for ax in axes:
         ax.grid(alpha=.25); ax.legend()
-    fig.tight_layout()
     render_chart(fig, 'wind direction angular errors')
     metric = ui.selectbox('Direction metric for breakdowns', list(DIRECTION_LABELS),
         format_func=lambda m: DIRECTION_LABELS[m], key='compare_direction_display_metric')
@@ -65,11 +63,8 @@ def render_direction_comparison(result, ui, label_a, label_b, downloads):
     with lead_tab:
         table = grouped_direction_scores(cases, 'lead_day', threshold)
         data = table[table.metric.eq(metric)]
-        fig, ax = plt.subplots(figsize=(10, 4))
-        for side, label, marker, color in [('a', label_a, 'o', '#2166ac'), ('b', label_b, 's', '#b35806')]:
-            ax.plot(data.lead_day, data[side], marker=marker, label=label, color=color)
-        ax.set(xlabel='Model A forecast day', ylabel=DIRECTION_LABELS[metric])
-        ax.grid(alpha=.25); ax.legend(); fig.tight_layout()
+        fig = plot_group_scores(table, 'lead_day', metric, label_a, label_b,
+                                'Model A forecast day', metric_label=DIRECTION_LABELS[metric])
         render_chart(fig, 'wind direction lead scores')
         downloads.add(data[['lead_day', 'n', 'a', 'b', 'difference']].rename(columns={
             'lead_day':'A forecast day', 'n':'Shared cases', 'a':label_a, 'b':label_b, 'difference':'A − B'}), hide_index=True, name='Direction lead scores')

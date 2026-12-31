@@ -4,6 +4,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from matplotlib.patches import Patch
+from chart_downloads import format_count_axis
 from comparison import prepare_forecasts, comparison_cases
 from refs_members import model_label
 from config import get_element_config, get_percentile_columns, is_probabilistic
@@ -13,7 +14,8 @@ from quantile_plume import draw_quantile_plume
 
 def compare_storm_runs(a, b, observations, model_a, model_b, element, init,
                        percentile_a=None, percentile_b=None, offset_hours=0,
-                       reference_tolerance='1h', obs_source='obs', obs_tolerance='1h'):
+                       reference_tolerance='1h', obs_source='obs', obs_tolerance='1h', *,
+                       lead_range=None, include_lower_lead=True):
     """Choose one nearest B run, then score only common targets against one report.
 
     Selecting a run once prevents different missing projections from silently
@@ -39,10 +41,11 @@ def compare_storm_runs(a, b, observations, model_a, model_b, element, init,
         selected = runs.iloc[0]['init']
         b = b[b.init_time.eq(selected)].copy()
     forecast = b if model_a == 'urma' and model_b != 'urma' else a
+    lead_min, lead_max = lead_range or (0, float(forecast.forecast_hour.max()) if not forecast.empty else 0)
     shared, diagnostics = comparison_cases(a, b, observations, model_a, model_b, element,
         percentile_a, percentile_b, obs_source=obs_source, obs_time_tolerance=obs_tolerance,
         offset_hours=offset_hours, reference_tolerance=reference_tolerance,
-        lead_max=float(forecast.forecast_hour.max()) if not forecast.empty else 0)
+        lead_min=lead_min,lead_max=lead_max,include_lower_lead=include_lower_lead)
     diagnostics.update(desired_b_init=desired, selected_b_init=selected)
     if not shared.empty:
         shared['a_error'] = shared.a_model_value-shared.obs_value
@@ -80,10 +83,13 @@ def plot_comparison_evolution(summary, label_a, label_b, units):
     axes[0].axhline(0, color='#666666', linewidth=.7)
     axes[0].set_ylabel(f'Bias ({units})'); axes[1].set_ylabel(f'MAE ({units})')
     axes[2].plot(summary.target_time, summary.n, 'o-', color='#444444', label='Shared matched stations')
-    axes[2].set_ylabel('Stations'); axes[2].set_xlabel('Shared verification target (UTC)')
+    format_count_axis(axes[2], 'Stations')
+    axes[2].set_xlabel('Shared verification target (UTC)')
     axes[2].xaxis.set_major_formatter(mdates.DateFormatter('%m-%d\n%H:%M'))
     for ax in axes:
-        ax.grid(alpha=.25); ax.legend(fontsize=8)
+        ax.legend(fontsize=8)
+    for ax in axes[:2]:
+        ax.grid(alpha=.25)
     fig.tight_layout()
     return fig
 

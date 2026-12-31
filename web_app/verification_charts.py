@@ -6,10 +6,11 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from chart_downloads import render_chart
+from chart_downloads import format_count_axis, render_chart
 from comparison import METRIC_LABELS, POINT_METRICS, PROB_METRICS, grouped_scores, summary_for
 from config import get_element_config
 from precipitation_skill import threshold_skill
+from page_help import ETS_HELP, FSS_HELP
 
 
 def score_groups(cases, source, coordinate, element, threshold, operator, metric,
@@ -44,6 +45,33 @@ def score_groups(cases, source, coordinate, element, threshold, operator, metric
     return pd.DataFrame(records)
 
 
+def plot_time_scores(table, coordinate, xlabel, title, metric, metric_label, labels):
+    fig, (ax, counts) = plt.subplots(2, 1, sharex=True, height_ratios=[3, 1],
+                                     figsize=(9, 4.2), layout='constrained')
+    count_column = 'n_prob' if metric in PROB_METRICS else 'n'
+    if coordinate == 'valid_hour_utc':
+        table = table.set_index(coordinate).reindex(range(24)).rename_axis(coordinate).reset_index()
+        counts.set_xticks(range(24), [f'{hour:02d}' for hour in range(24)])
+        counts.set_xlim(-0.5, 23.5)
+        counts.bar(table[coordinate], table[count_column].fillna(0), color='#687c8c', width=.65)
+    else:
+        counts.xaxis.set_major_locator(MaxNLocator(nbins=12, integer=True))
+        counts.plot(table[coordinate], table[count_column], 'o-', color='#687c8c', markersize=3)
+    for (column, label), style in zip(labels.items(), ('o-', 'x--')):
+        ax.plot(table[coordinate], table[column], style, markersize=4, label=label)
+    if metric == 'bias':
+        ax.axhline(0, color='0.5', linewidth=1)
+    elif metric == 'frequency_bias':
+        ax.axhline(1, color='0.5', linewidth=1)
+    ax.set(ylabel=metric_label, title=title)
+    ax.grid(alpha=0.25)
+    ax.legend()
+    count_label = 'Probability pairs' if count_column == 'n_prob' else 'Pairs'
+    format_count_axis(counts, count_label)
+    counts.set_xlabel(xlabel)
+    return fig
+
+
 def render_time_scores(cases, element, threshold, operator, labels, ui, downloads,
                        *, metric=None, probability_a=False, probability_b=False, lead_side="a"):
     st.subheader('Scores by forecast lead and UTC valid hour')
@@ -53,17 +81,20 @@ def render_time_scores(cases, element, threshold, operator, labels, ui, download
                               format_func=METRIC_LABELS.__getitem__, key='time_score_metric')
     if comparison:
         st.caption(f'Both models use the same matched cases in each group. Groups use Model {lead_side.upper()}’s '
-                   'forecast lead and valid hour.')
+                   'forecast lead and valid hour. The count panel shows matched pairs per group, or pairs with '
+                   'valid probabilities for both models when a probability score is selected.')
     else:
         st.caption('Scores pool all matched cases within each exact forecast lead or UTC '
-                   'forecast valid hour. Each download includes the number of pairs per group.')
+                   'forecast valid hour. Pair counts appear below the score and in the download.')
     settings = get_element_config(element)
     metric_label = METRIC_LABELS[metric]
     units = settings['units']
     if metric in {'bias', 'mae', 'rmse'}:
         metric_label += f' ({units})'
-    if metric in {'pod', 'far', 'csi', 'frequency_bias', 'brier_score', 'reliability_error'}:
+    if metric in {'pod', 'far', 'csi', 'ets', 'frequency_bias', 'brier_score', 'reliability_error'}:
         st.caption(f'Event threshold is {operator} {threshold:g} {units}.')
+    if metric == 'ets':
+        st.markdown(ETS_HELP)
     prefix = f'{lead_side}_' if comparison else ''
     axes = (
         (prefix + 'forecast_hour', 'forecast_lead_hours', 'Forecast lead (hours)', 'Scores by forecast lead'),
@@ -79,24 +110,7 @@ def render_time_scores(cases, element, threshold, operator, labels, ui, download
         if table[list(labels)].isna().all().all():
             st.info(f'{title} are undefined for the selected statistic.')
             continue
-        fig, ax = plt.subplots(figsize=(9, 3), layout='constrained')
-        if coordinate == 'valid_hour_utc':
-            plot_data = table.set_index(coordinate).reindex(range(24)).rename_axis(coordinate).reset_index()
-            ax.set_xticks(range(24), [f'{hour:02d}' for hour in range(24)])
-            ax.set_xlim(-0.5, 23.5)
-        else:
-            plot_data = table
-            ax.xaxis.set_major_locator(MaxNLocator(nbins=12, integer=True))
-        for (column, label), style in zip(labels.items(), ('o-', 'x--')):
-            ax.plot(plot_data[coordinate], plot_data[column], style, markersize=4, label=label)
-        if metric == 'bias':
-            ax.axhline(0, color='0.5', linewidth=1)
-        elif metric == 'frequency_bias':
-            ax.axhline(1, color='0.5', linewidth=1)
-        ax.set(xlabel=xlabel, ylabel=metric_label, title=title)
-        ax.grid(alpha=0.25)
-        ax.legend()
-        render_chart(fig, title)
+        render_chart(plot_time_scores(table, coordinate, xlabel, title, metric, metric_label, labels), title)
 
 
 @st.cache_data(max_entries=8, show_spinner=False)
@@ -135,16 +149,19 @@ def render_precipitation_skill(cases, element, operator, labels, metadata, ui, d
         st.caption('Gaps indicate thresholds where the score is undefined.')
     fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharex=True, layout='constrained')
     positions = range(len(thresholds))
-    for ax, (column, name, minimum) in zip(axes, [
-        ('ets', 'Equitable threat score (ETS)', -1 / 3), ('fss', 'Fractions skill score (FSS)', 0)
+    for ax, (column, name, minimum, sample) in zip(axes, [
+        ('ets', 'Equitable threat score (ETS)', -1 / 3, f'{table.pairs.iloc[0]:,} matched pairs'),
+        ('fss', 'Fractions skill score (FSS)', 0, f'{table.neighborhoods.iloc[0]:,} eligible neighborhoods'),
     ]):
         for (forecast, label), style in zip(labels.items(), ('o-', 'x--')):
             ax.plot(positions, table.loc[table.forecast.eq(forecast), column], style,
                     markersize=4, label=label)
         ax.set_xticks(positions, [f'{value:g}' for value in thresholds])
         ax.set(xlabel=f'Precipitation threshold ({settings["units"]})',
-               ylabel='Skill score', title=name, ylim=(minimum - 0.04, 1.04))
+               ylabel='Skill score', title=f'{name}\n{sample}', ylim=(minimum - 0.04, 1.04))
         ax.grid(alpha=0.25)
         ax.legend()
     render_chart(fig, 'Precipitation skill by threshold')
+    st.markdown(ETS_HELP)
+    st.markdown(FSS_HELP)
     downloads.add(table.assign(forecast=table.forecast.map(labels)), name='Precipitation skill by threshold')

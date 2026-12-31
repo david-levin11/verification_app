@@ -25,17 +25,18 @@ def test_many_low_wind_cases_have_no_events_for_high_threshold_pod():
     assert pod.loc['Strong Breeze','a'] == .5
     assert pod.loc['Strong Breeze','b'] == 0
     figure = plot_group_scores(scores,'condition','pod','A','B','Observed category')
-    ax = figure.axes[0]
-    assert [text.get_text() for text in ax.get_xticklabels()] == ['Light Breeze','Strong Breeze']
+    ax, counts = figure.axes
+    assert [text.get_text() for text in counts.get_xticklabels()] == ['Light Breeze','Strong Breeze']
+    assert [bar.get_height() for bar in counts.patches] == [100, 2]
     assert any(text.get_text() == 'N/A' for text in ax.texts)
     plt.close(figure)
 
 
 def test_one_models_undefined_far_does_not_hide_the_other_model():
     scores = pd.DataFrame(dict(metric=['far'],condition=['Light Breeze'],
-        a=[np.nan],b=[1.]))
+        a=[np.nan],b=[1.],n=[4]))
     figure = plot_group_scores(scores,'condition','far','A','B','Observed category')
-    ax = figure.axes[0]
+    ax, counts = figure.axes
     assert ax.lines[1].get_ydata().tolist() == [1.]
-    assert [text.get_text() for text in ax.get_xticklabels()] == ['Light Breeze']
+    assert [text.get_text() for text in counts.get_xticklabels()] == ['Light Breeze']
     plt.close(figure)

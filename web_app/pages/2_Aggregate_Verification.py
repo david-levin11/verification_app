@@ -6,6 +6,7 @@ downloads = DataDownloads('aggregate')
 import pandas as pd
 import streamlit as st
 from feedback_form import show_feedback
+from page_help import render_page_help
 
 from sidebar_controls import shared_sidebar_controls
 from page_controls import PageControls
@@ -71,6 +72,7 @@ def show_temperature_time_series(pairs, model, percentile):
 
 
 st.title("Selected-Site Verification")
+render_page_help('aggregate')
 
 # ---------------------------------------------------------------------
 # Shared sidebar controls
@@ -131,6 +133,7 @@ if st.button("Run Selected-Site Verification", type="primary", disabled=not cont
                 station_list=station_list,
                 forecast_hours=forecast_hours,
                 forecast_lead_range=controls["forecast_lead_range"],
+                include_lower_lead=controls["include_lower_lead"],
                 storm_init_time=None,
                 percentile_col_dict={},
                 percentile=percentile,

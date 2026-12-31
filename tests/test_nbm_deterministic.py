@@ -135,7 +135,7 @@ def test_nbm_runs_all_four_pages_without_percentile_controls(tmp_path,monkeypatc
     app.selectbox(key=f'compare_pct_a_{element}').set_value('50')
     app.date_input(key='compare_start').set_value(date(2026,6,30))
     app.date_input(key='compare_end').set_value(date(2026,7,1))
-    app.number_input(key='compare_lead_max').set_value(168)
+    assert app.checkbox(key='compare_use_all_forecast_hours').value
     app.button(key='compare_run').click().run(timeout=30)
     assert not app.exception and not app.error,[e.value for e in app.exception]+[e.value for e in app.error]
     result=app.session_state['comparison_result']

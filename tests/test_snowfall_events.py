@@ -269,15 +269,20 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
 
     monkeypatch.setattr(station_map, '_station_map', capture_map)
     monkeypatch.setattr(storm_visuals, 'map_colorbar', capture_legend)
-    spread_panels = []
+    spread_panels, trend_counts = [], []
     render_chart = chart_downloads.render_chart
 
     def capture_spread(fig, name):
+        if name == 'snowfall-forecast-trends':
+            score, counts = fig.axes
+            assert counts.get_ylabel() == 'Reports'
+            assert counts.get_shared_x_axes().joined(score, counts)
+            trend_counts[:] = [line.get_ydata().tolist() for line in counts.lines]
         if name == 'snowfall-spread-by-lead':
             spread_panels[:] = [(ax.get_title(loc='left'), [line.get_label() for line in ax.lines])
                                 for ax in fig.axes]
-            assert fig.axes[0].get_shared_x_axes().joined(*fig.axes)
-            assert fig.axes[0].get_shared_y_axes().joined(*fig.axes)
+            assert all(fig.axes[0].get_shared_x_axes().joined(fig.axes[0], ax) for ax in fig.axes[1:])
+            assert all(fig.axes[0].get_shared_y_axes().joined(fig.axes[0], ax) for ax in fig.axes[1:])
         return render_chart(fig, name)
 
     monkeypatch.setattr(chart_downloads, 'render_chart', capture_spread)
@@ -313,6 +318,7 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
     assert any(item.value == 'Forecast trends' for item in app.subheader)
     scores = next(item.value for item in app.dataframe if 'bias_in' in item.value.columns)
     assert scores.bias_in.tolist() == [5, 1]
+    assert trend_counts == [[1], [1]]
     assert scores.observed_start_utc.iloc[0] == pd.Timestamp('2026-11-18 17:30')
     assert scores.observed_end_utc.iloc[0] == end
     spread = next(item.value for item in app.dataframe if 'spread_position' in item.value.columns)
@@ -350,3 +356,19 @@ def test_snowfall_page_loads_archived_event_and_displays_run(tmp_path, monkeypat
     assert legend_limits[-1] == (-2., 2.)
     assert len(spread_panels) == 2
     assert any(item.value == 'Forecast spread by lead time' for item in app.subheader)
+
+    # A shared exact ending lead constrains complete totals, not the four
+    # smaller interval leads that make up an NDFD accumulation.
+    app.checkbox(key='snowfall_use_all_forecast_hours').set_value(False).run()
+    app.selectbox(key='snowfall_lead_selection_mode').set_value('custom').run()
+    app.number_input(key='snowfall_lead_min').set_value(36)
+    app.number_input(key='snowfall_lead_max').set_value(36).run()
+    next(button for button in app.button if button.label == 'Run snowfall verification').click().run()
+    assert not app.exception
+    assert any('NBM snowfall: no complete snowfall forecasts' in warning.value for warning in app.warning)
+    next(box for box in app.multiselect if box.label == 'Forecast products').set_value(['NDFD snowfall']).run()
+    next(button for button in app.button if button.label == 'Run snowfall verification').click().run()
+    assert not app.exception
+    later_scores = next(item.value for item in app.dataframe if 'bias_in' in item.value.columns)
+    assert later_scores.actual_lead_hours.tolist() == [36]
+    assert later_scores.bias_in.tolist() == [1]

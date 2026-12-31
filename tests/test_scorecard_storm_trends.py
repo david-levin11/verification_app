@@ -84,9 +84,10 @@ def test_scorecard_and_storm_valid_time_run_from_archives(tmp_path):
     app.secrets['local'] = {'archive_root': str(tmp_path), 'metadata_path': str(metadata)}
     app.run()
     app.switch_page('pages/5_Verification_Scorecard.py').run()
-    next(widget for widget in app.checkbox if widget.label == 'Use all archived forecast leads').set_value(False).run()
-    next(widget for widget in app.number_input if widget.label == 'Minimum forecast lead (hours)').set_value(12)
-    next(widget for widget in app.number_input if widget.label == 'Maximum forecast lead (hours)').set_value(12)
+    app.checkbox(key='scorecard_use_all_forecast_hours').set_value(False).run()
+    app.selectbox(key='scorecard_lead_selection_mode').set_value('custom').run()
+    app.number_input(key='scorecard_lead_min').set_value(12)
+    app.number_input(key='scorecard_lead_max').set_value(12)
     next(button for button in app.button if button.label == 'Build scorecard').click().run()
     assert not app.exception and not app.error
     labels = {button.label for button in app.get('download_button')}
@@ -107,6 +108,8 @@ def test_scorecard_and_storm_valid_time_run_from_archives(tmp_path):
     assert not app.exception and not app.error
     assert set(app.session_state.storm_result['cases'].station_id) == {'PAJN'}
 
+    assert app.number_input(key='storm_lead_min').value == 12
+    assert app.number_input(key='storm_lead_max').value == 12
     app.radio(key='storm_view').set_value('By valid time').run()
     app.multiselect(key='storm_specific_sites').set_value([])
     app.text_input(key='storm_specific_station_ids').set_value('pags, PAGS').run()
@@ -118,6 +121,11 @@ def test_scorecard_and_storm_valid_time_run_from_archives(tmp_path):
     request, cases, _ = app.session_state.storm_lead_result
     assert request['stations'] == ['PAGS']
     assert set(cases.station_id) == {'PAGS'}
+    assert sorted(cases.forecast_hour.unique()) == [12]
+    app.checkbox(key='storm_use_all_forecast_hours').set_value(True).run()
+    next(button for button in app.button if button.label == 'Generate forecast lead trends').click().run()
+    assert not app.exception and not app.error
+    request, cases, _ = app.session_state.storm_lead_result
     assert sorted(cases.forecast_hour.unique()) == [6, 12, 72]
     assert cases.target_time.nunique() == 1
     labels = {button.label for button in app.get('download_button')}

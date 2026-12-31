@@ -72,7 +72,7 @@ def lead_group(hours):
 def match_forecasts(model_a_frame, model_b_frame, model_a, model_b, element,
                     percentile_a=None, percentile_b=None, offset_hours=0,
                     reference_tolerance='0h', lead_min=0, lead_max=168,
-                    matching='reference', cutoff=None):
+                    matching='reference', cutoff=None, include_lower_lead=True):
     """B reference target = A reference + signed offset (negative is earlier).
 
     In reference mode every distinct A reference/target is a case. In cutoff
@@ -110,10 +110,12 @@ def match_forecasts(model_a_frame, model_b_frame, model_a, model_b, element,
             'init_time', kind='stable').drop_duplicates(['station_id','target_time'], keep='last')
     elif matching != 'reference' and not analysis_comparison:
         raise ValueError('Unknown reference matching mode')
+    from forecast_lead_controls import lead_mask
+    bounds = (lead_min, lead_max if lead_max is not None else float('inf'))
     if forecast_side == 'a':
-        a = a.loc[a.forecast_hour.between(lead_min, lead_max)].copy()
+        a = a.loc[lead_mask(a.forecast_hour, bounds, include_lower_lead)].copy()
     else:
-        b = b.loc[b.forecast_hour.between(lead_min, lead_max)].copy()
+        b = b.loc[lead_mask(b.forecast_hour, bounds, include_lower_lead)].copy()
     eligible = len(a) if forecast_side == 'a' else len(b)
     diagnostics.update(a_eligible=len(a), forecast_eligible=eligible)
     a['_case_id'] = np.arange(len(a))

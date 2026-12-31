@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 from precipitation_skill import threshold_skill
 from verification_charts import plot_time_scores, score_groups
-from page_help import ETS_HELP, FSS_HELP
+from page_help import ETS_HELP, FSS_HELP, ETS_EXAMPLE, FSS_EXAMPLE, SKILL_INTERPRETATION
 
 
 def test_exact_leads_and_valid_hours_keep_shared_comparison_cases():
@@ -159,3 +159,7 @@ def test_three_pages_offer_precip_skill_and_time_chart_downloads(tmp_path, monke
         # visible alongside the precipitation skill graphics.
         assert sum(item.value == ETS_HELP for item in app.markdown) >= 2
         assert sum(item.value == FSS_HELP for item in app.markdown) >= 2
+        skill_help = next(panel for panel in app.expander if panel.label == 'How ETS and FSS work')
+        assert [item.value for item in skill_help.markdown] == [
+            ETS_EXAMPLE, FSS_EXAMPLE, SKILL_INTERPRETATION,
+        ]

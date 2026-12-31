@@ -8,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).parents[1] / 'web_app'
 sys.path.insert(0, str(ROOT))
 from forecast_lead_controls import LeadSelection, lead_mask, SHARED_KEY
-from page_help import HELP, ETS_HELP, FSS_HELP
+from page_help import HELP, ETS_HELP, FSS_HELP, ETS_EXAMPLE, FSS_EXAMPLE, SKILL_INTERPRETATION
 from synoptic_networks import network_catalog, network_names, fetch_network_catalog
 from station_metadata import filter_station_metadata
 from data_loader import fetch_data
@@ -46,7 +46,7 @@ def test_network_catalog_and_metadata_names(monkeypatch):
 
 
 def test_all_page_help_and_bidirectional_shared_lead_range(tmp_path, monkeypatch):
-    def check_walkthrough(image_count):
+    def check_walkthrough(image_count, skill_examples=()):
         assert not app.exception, [e.value for e in app.exception]
         help_panel = next(e for e in app.expander if e.label == 'Help: using this page')
         assert any(e.value == '**Worked walkthrough**' for e in help_panel.markdown)
@@ -54,6 +54,8 @@ def test_all_page_help_and_bidirectional_shared_lead_range(tmp_path, monkeypatch
         assert len(images) == image_count
         for element in images:
             assert element.proto.imgs[0].caption.startswith('Synthetic example.')
+        actual_examples = {element.value for element in help_panel.markdown}
+        assert actual_examples & {ETS_EXAMPLE, FSS_EXAMPLE, SKILL_INTERPRETATION} == set(skill_examples)
         return help_panel
 
     monkeypatch.delenv('SYNOPTIC_TOKEN', raising=False)
@@ -68,20 +70,25 @@ def test_all_page_help_and_bidirectional_shared_lead_range(tmp_path, monkeypatch
     assert [tab.label for tab in home_help.tabs] == [
         'Case-specific verification', 'Bulk verification', 'Practice and share']
     app.switch_page('pages/1_Map_Explorer.py').run()
-    check_walkthrough(1)
+    all_skill_examples = (ETS_EXAMPLE, FSS_EXAMPLE, SKILL_INTERPRETATION)
+    check_walkthrough(1, all_skill_examples)
     assert app.multiselect(key='map_networks').options == [
         '25 — Snow Telemetry', '332 — Marine Exchange Alaska (MXAK)', '8888 — Name unavailable']
     app.multiselect(key='map_networks').set_value(['332']).run()
     app.selectbox(key='map_ui_forecast_projection_start').set_value('Day 2')
     app.selectbox(key='map_ui_forecast_projection_end').set_value('Day 3').run()
     assert app.session_state[SHARED_KEY].bounds == (24, 72)
+    examples = {
+        'aggregate_ui': all_skill_examples, 'compare': all_skill_examples,
+        'scorecard': (ETS_EXAMPLE,), 'storm': (ETS_EXAMPLE,),
+    }
     for file, key in [('2_Aggregate_Verification', 'aggregate_ui'),
                       ('4_Model_Comparison', 'compare'),
                       ('5_Verification_Scorecard', 'scorecard'),
                       ('3_Storm_Zoom', 'storm'),
                       ('6_Snowfall_Verification', 'snowfall')]:
         app.switch_page(f'pages/{file}.py').run()
-        check_walkthrough(1)
+        check_walkthrough(1, examples.get(key, ()))
         assert app.selectbox(key=f'{key}_forecast_projection_start').value == 'Day 2'
         assert app.selectbox(key=f'{key}_forecast_projection_end').value == 'Day 3'
         assert app.session_state[SHARED_KEY].include_lower is False
